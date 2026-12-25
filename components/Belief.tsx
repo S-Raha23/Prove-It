@@ -1,13 +1,19 @@
 "use client";
 
-import { useState } from "react";
+import { createContext, use, useState } from "react";
 import { BELIEF_MESSAGE, predicted, type Attempt, type Belief } from "@/lib/viva";
 
-/** Says where a statement comes from: a model's opinion, or a real run. */
-export function Source({ of }: { of: "ai" | "run" }) {
+/** In a repo viva the code isn't "yours" in the same sense. */
+export const RunLabel = createContext("Verified by running your code");
+
+/** Says where a statement comes from: a model's opinion, a real run, or the import graph. */
+export function Source({ of }: { of: "ai" | "run" | "graph" | "lines" }) {
+  const run = use(RunLabel);
+  const text = { ai: "AI examiner", lines: "Marked by AI against these lines", graph: "Verified from the import graph", run }[of];
+  const isAi = of === "ai" || of === "lines";
   return (
-    <p className={`w-fit border px-2 py-0.5 text-xs font-semibold ${of === "ai" ? "border-dashed border-ink" : "border-ink bg-ink text-paper"}`}>
-      {of === "ai" ? "AI examiner" : "Verified by running your code"}
+    <p className={`w-fit border px-2 py-0.5 text-xs font-semibold ${isAi ? "border-dashed border-ink" : "border-ink bg-ink text-paper"}`}>
+      {text}
     </p>
   );
 }

@@ -1,9 +1,11 @@
 // Browser side of the AI routes. Every failure becomes null, so callers use their fallback.
 import type { BeliefCandidate, FunctionInfo, Question } from "./engine";
 import type { Component, MapRequest } from "./repo";
+import { TYPE_NAME, answerText, markText, nameOf, type Code, type Evidence, type RepoAnswer, type RepoQuestion, type RepoReport, type Step } from "./questions";
 import { outcome, predicted, type Attempt, type Report } from "./viva";
 
 const WAIT_MS = 22_000; // the server allows 8 seconds for the main model and 12 for the fallback
+const QUESTIONS_WAIT_MS = 58_000;
 
 async function post<T>(path: string, body: unknown, wait = WAIT_MS): Promise<T | null> {
   try {
@@ -90,6 +92,76 @@ export function writeReport(source: string, attempts: Attempt[]) {
       reasoning: a.reasoning,
       reason: a.reason,
       ...(a.belief && { belief: { line: a.belief.line, misconception: a.belief.misconception, status: a.belief.status } }),
+    })),
+  });
+}
+
+// ---------- the repo viva ----------
+
+export type Place = { type: "flow" | "change" | "why"; component: number; focus: string; spots: { file: number; line: number }[] };
+
+export function choosePlaces(files: MapRequest["files"], components: Component[], hubs: number[], want: number) {
+  const index = new Map(files.map((f, i) => [f.path, i]));
+  return post<{ places: Place[]; hub: number | null }>(
+    "/api/repo-questions",
+    { step: "choose", files, components: components.map(({ name, purpose, files: list }) => ({ name, purpose, files: list.map((f) => index.get(f)) })), hubs, want },
+    QUESTIONS_WAIT_MS,
+  );
+}
+
+export type Written = {
+  place: number;
+  question: string;
+  answer: string;
+  evidence: Evidence;
+  edit?: { line: number; replacement: string };
+  steps?: Step[];
+};
+
+export function writeQuestions(repo: string, summary: string, places: { type: string; component: string; focus: string; excerpts: Code[] }[], need: number) {
+  return post<{ questions: Written[] }>(
+    "/api/repo-questions",
+    { step: "write", repo, summary, need, places: places.map((p) => ({ ...p, excerpts: p.excerpts.map(({ file, start, lines }) => ({ file, start, code: lines.join("\n") })) })) },
+    QUESTIONS_WAIT_MS,
+  );
+}
+
+export function judgeWritten(q: RepoQuestion & { type: "change" | "why" }, reason: string, followUp?: { question: string; answer: string }) {
+  return post<Judgement & { seems: string | null }>("/api/repo-judge", {
+    type: q.type,
+    question: q.question,
+    code: `${q.code.file}\n${q.code.lines.map((l, i) => `${q.code.start + i}| ${l}`).join("\n")}`,
+    ...(q.type === "change" && { changed: q.edit }),
+    reference: q.answer,
+    reason,
+    ...(followUp && { followUpQuestion: followUp.question, followUpAnswer: followUp.answer }),
+  });
+}
+
+/** AI's pick of the next question, as an index into `remaining`. */
+export async function pickNext(components: Component[], last: RepoAnswer, remaining: RepoQuestion[]): Promise<number | null> {
+  if (remaining.length < 2) return null;
+  const reply = await post<{ next: number }>(
+    "/api/repo-next",
+    {
+      weakness: [`Question: ${last.question.question}`, `Student: ${answerText(last)}`, `Feedback: ${last.feedback ?? ""}`, last.seems ?? ""].join("\n").slice(0, 2_500),
+      remaining: remaining.map((q) => ({ type: TYPE_NAME[q.type], component: nameOf(components, q.component), question: q.question.slice(0, 600) })),
+    },
+    12_000,
+  );
+  return reply?.next ?? null;
+}
+
+export function writeRepoReport(components: Component[], answers: RepoAnswer[]) {
+  return post<RepoReport>("/api/repo-report", {
+    results: answers.map((a) => ({
+      type: TYPE_NAME[a.question.type],
+      component: nameOf(components, a.question.component),
+      question: a.question.question.slice(0, 800),
+      truth: a.question.answer.slice(0, 800),
+      answer: answerText(a).slice(0, 1_500),
+      mark: markText(a),
+      seems: (a.seems ?? "").slice(0, 400),
     })),
   });
 }

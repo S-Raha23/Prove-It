@@ -1,9 +1,13 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import type { LineStatus } from "@/lib/engine";
 import type { Component, Link } from "@/lib/repo";
+import { STATUS_WORD } from "@/lib/viva";
+import { ICON } from "./CodeSheet";
 
 const NARROW = 560;
+const PHONE = 460; // in a question, where the map shares the screen
 const BOX_W = 184;
 const BOX_H = 84;
 const GAP_X = 28;
@@ -11,7 +15,7 @@ const GAP_Y = 76;
 const PAD = 26;
 
 type Box = { id: string; x: number; y: number; w: number; row: number };
-type Layout = { boxes: Map<string, Box>; paths: { link: Link; both?: boolean; d: string }[]; height: number };
+type Layout = { boxes: Map<string, Box>; paths: { link: Link; both?: boolean; d: string }[]; height: number; boxH: number };
 
 /** Users above what they use: order by outgoing minus incoming imports, then rank by the longest chain. */
 function rankComponents(components: Component[], links: Link[]) {
@@ -119,7 +123,7 @@ function wideLayout(components: Component[], all: Link[], width: number): Layout
     }
     return { link, both: !!back(link), d };
   });
-  return { boxes, paths, height: 8 + rows.length * (BOX_H + GAP_Y) - GAP_Y + 52 };
+  return { boxes, paths, height: 8 + rows.length * (BOX_H + GAP_Y) - GAP_Y + 52, boxH: BOX_H };
 }
 
 /** One column, with one lane beside it for each component that imports others. */
@@ -138,7 +142,13 @@ function narrowLayout(components: Component[], links: Link[], width: number): La
     const endY = boxes.get(link.to)!.y + 28 + (incoming.indexOf(link) + 0.5) * Math.min(12, (BOX_H - 34) / incoming.length);
     return { link, d: `M${1 + w} ${startY}H${x}V${endY}H${1 + w}` };
   });
-  return { boxes, paths, height: column.length * (BOX_H + 18) + 4 };
+  return { boxes, paths, height: column.length * (BOX_H + 18) + 4, boxH: BOX_H };
+}
+
+/** Names only, for a question on a phone, where the question must stay on screen. */
+function compactLayout(components: Component[], width: number): Layout {
+  const boxes = new Map(components.map((c, i) => [c.id, { id: c.id, x: 1, y: 2 + i * 40, w: width - 2, row: i }]));
+  return { boxes, paths: [], height: components.length * 40 + 2, boxH: 34 };
 }
 
 function wrap(text: string, max: number): string[] {
@@ -152,9 +162,20 @@ function wrap(text: string, max: number): string[] {
   return short.map((l) => (l.length > max ? `${l.slice(0, max - 1)}…` : l));
 }
 
-type Props = { components: Component[]; links: Link[]; selected: string | null; onSelect: (id: string) => void };
+type Props = {
+  components: Component[];
+  links: Link[];
+  selected?: string | null;
+  /** Without it the map is a picture, not a control. */
+  onSelect?: (id: string) => void;
+  /** Marks each part after a viva. */
+  status?: Record<string, LineStatus>;
+  /** Parts a question is about. */
+  highlight?: string[];
+  compactOnPhone?: boolean;
+};
 
-export function RepoMap({ components, links, selected, onSelect }: Props) {
+export function RepoMap({ components, links, selected = null, onSelect, status, highlight, compactOnPhone = false }: Props) {
   const holder = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
   useEffect(() => {
@@ -163,15 +184,19 @@ export function RepoMap({ components, links, selected, onSelect }: Props) {
     return () => observer.disconnect();
   }, []);
   const layout = useMemo(
-    () => (width ? (width < NARROW ? narrowLayout : wideLayout)(components, links, width) : null),
-    [components, links, width],
+    () => {
+      if (!width) return null;
+      if (width >= (compactOnPhone ? PHONE : NARROW)) return wideLayout(components, links, width);
+      return compactOnPhone ? compactLayout(components, width) : narrowLayout(components, links, width);
+    },
+    [components, links, width, compactOnPhone],
   );
   const touches = (l: Link) => l.from === selected || l.to === selected;
 
   return (
-    <div ref={holder} className="min-h-64 w-full">
+    <div ref={holder} className={`w-full ${compactOnPhone ? "" : "min-h-64"}`}>
       {layout && (
-        <svg width={width} height={layout.height} role="group" aria-label="Map of the repo's parts" className="block font-sans">
+        <svg width={width} height={layout.height} role={onSelect ? "group" : "img"} aria-label={`Map of the repo's parts${highlight?.length ? `. This question is about: ${components.filter((c) => highlight.includes(c.id)).map((c) => c.name).join(", ")}` : ""}`} className="block font-sans">
           <defs>
             {["ink", "pen"].map((color) => (
               <marker key={color} id={`arrow-${color}`} viewBox="0 0 8 8" refX="7.5" refY="4" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto-start-reverse">
@@ -202,29 +227,46 @@ export function RepoMap({ components, links, selected, onSelect }: Props) {
           {components.map((c) => {
             const box = layout.boxes.get(c.id)!;
             const isOn = selected === c.id;
-            const lines = wrap(c.name, Math.floor((box.w - 28) / 8.4));
+            const isLit = highlight?.includes(c.id) ?? false;
+            const small = layout.boxH < BOX_H;
+            const lines = wrap(c.name, Math.floor((box.w - 28) / 8.4)).slice(0, small ? 1 : 2);
+            const mark = status?.[c.id];
             const files = `${c.files.length} ${c.files.length === 1 ? "file" : "files"}`;
             return (
               <g
                 key={c.id}
-                role="button"
-                tabIndex={0}
-                aria-pressed={isOn}
-                aria-label={`${c.name}, ${files}`}
+                {...(onSelect && {
+                  role: "button",
+                  tabIndex: 0,
+                  "aria-pressed": isOn,
+                  "aria-label": `${c.name}, ${mark ? STATUS_WORD[mark] : files}`,
+                  onClick: () => onSelect(c.id),
+                  onKeyDown: (e: KeyboardEvent) => {
+                    if (e.key !== "Enter" && e.key !== " ") return;
+                    e.preventDefault();
+                    onSelect(c.id);
+                  },
+                })}
                 transform={`translate(${box.x} ${box.y})`}
-                onClick={() => onSelect(c.id)}
-                onKeyDown={(e) => {
-                  if (e.key !== "Enter" && e.key !== " ") return;
-                  e.preventDefault();
-                  onSelect(c.id);
-                }}
-                className="group cursor-pointer"
+                data-lit={isLit || undefined}
+                className={onSelect ? "group cursor-pointer" : ""}
               >
-                <rect width={box.w} height={BOX_H} rx="3" strokeWidth={isOn ? 3 : 1.5} className={`${isOn ? "fill-rule" : "fill-paper group-hover:fill-rule"} stroke-ink`} />
-                <text x="14" y={lines.length > 1 ? 26 : 34} className="fill-ink text-[15px] font-bold">
+                <rect
+                  width={box.w}
+                  height={layout.boxH}
+                  rx="3"
+                  strokeWidth={isOn || isLit ? 3 : 1.5}
+                  className={`${mark ? `fill-${mark}` : isOn || isLit ? "fill-rule" : "fill-paper group-hover:fill-rule"} ${isLit ? "stroke-pen" : "stroke-ink"}`}
+                />
+                <text x="14" y={small ? 22 : lines.length > 1 ? 26 : 34} className="fill-ink text-[15px] font-bold">
                   {lines.map((l, i) => <tspan key={i} x="14" dy={i ? 19 : 0}>{l}</tspan>)}
                 </text>
-                <text x="14" y={BOX_H - 14} className="fill-ink text-[13px]">{files}</text>
+                {mark && (
+                  <path d={ICON[mark]} transform={`translate(14 ${BOX_H - 24})`} fill="none" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="stroke-ink" />
+                )}
+                {!small && (
+                  <text x={mark ? 31 : 14} y={BOX_H - 14} className="fill-ink text-[13px]">{mark ? STATUS_WORD[mark] : files}</text>
+                )}
               </g>
             );
           })}

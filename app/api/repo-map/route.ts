@@ -1,5 +1,6 @@
 import { UNTRUSTED, askModel, fence, isObject, route, text } from "@/lib/ai";
-import { MAX_FILES, MAX_MAP_CHARS, type Component } from "@/lib/repo";
+import { readListing } from "@/lib/listing";
+import { MAX_MAP_CHARS, type Component } from "@/lib/repo";
 
 export const maxDuration = 45;
 
@@ -23,16 +24,8 @@ export const POST = route(async (body) => {
   const repo = text(body.repo, 200, 1);
   const description = text(body.description, 300);
   const readme = text(body.readme, 4_000);
-  if (!Array.isArray(body.files) || !body.files.length || body.files.length > MAX_FILES) return null;
-  const count = body.files.length;
-  const paths: string[] = [];
-  const listed = body.files.map((f: unknown, i) => {
-    if (!isObject(f) || typeof f.lines !== "number" || !Array.isArray(f.outline) || !Array.isArray(f.imports)) throw new Error("invalid input");
-    paths.push(text(f.path, 400, 1));
-    const outline = f.outline.map((item) => text(item, 120)).join("; ");
-    const imports = f.imports.filter((n): n is number => Number.isInteger(n) && (n as number) >= 0 && (n as number) < count);
-    return `${i + 1}. ${paths[i]} (${f.lines} lines)${outline ? `\n   ${outline}` : ""}${imports.length ? `\n   imports files: ${imports.map((n) => n + 1).join(", ")}` : ""}`;
-  });
+  const { paths, listed } = readListing(body.files);
+  const count = paths.length;
   const wrap = fence();
   const needed = count >= 12 ? 4 : count >= 6 ? 2 : 1;
 

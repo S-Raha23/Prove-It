@@ -3,13 +3,13 @@
 import { useEffect, useRef, useState } from "react";
 import { drawMap } from "@/lib/ask";
 import { RepoError, scanRepo, type Progress } from "@/lib/github";
+import { loadExample, type RepoMapData } from "@/lib/prepare";
 import { groupByFolder, mapRequest } from "@/lib/repo";
-import type { RepoMapData } from "./MapScreen";
 import { Waiting } from "./Waiting";
 
-const EXAMPLE = "sindresorhus/ky";
+const EXAMPLE = "pallets/click"; // what public/example-repo.json holds
 
-type Status = Progress | { step: "drawing" } | null;
+type Status = Progress | { step: "drawing" } | { step: "example" } | null;
 
 export function RepoStart({ onMap }: { onMap: (map: RepoMapData) => void }) {
   const [url, setUrl] = useState("");
@@ -43,6 +43,15 @@ export function RepoStart({ onMap }: { onMap: (map: RepoMapData) => void }) {
     }
   }
 
+  async function openExample() {
+    setProblem("");
+    setStatus({ step: "example" });
+    const map = await loadExample();
+    if (map) return onMap(map);
+    setStatus(null);
+    setProblem("The saved example didn't load. Check your connection and try again.");
+  }
+
   function cancel() {
     running.current?.abort();
     setStatus(null);
@@ -50,7 +59,7 @@ export function RepoStart({ onMap }: { onMap: (map: RepoMapData) => void }) {
 
   return (
     <>
-      <p className="max-w-prose">Point us at a public repo. We read its most important files and draw how the parts fit together.</p>
+      <p className="max-w-prose">Point us at a public repo. We read its most important files, draw how the parts fit together, and ask you up to 5 questions about it.</p>
       <form
         onSubmit={(e) => {
           e.preventDefault();
@@ -86,13 +95,10 @@ export function RepoStart({ onMap }: { onMap: (map: RepoMapData) => void }) {
         <button
           type="button"
           disabled={status !== null}
-          onClick={() => {
-            setUrl(`github.com/${EXAMPLE}`);
-            void scan(`github.com/${EXAMPLE}`);
-          }}
+          onClick={() => void openExample()}
           className="button-plain disabled:opacity-70"
         >
-          Try an example: {EXAMPLE}
+          Try the saved example: {EXAMPLE}
         </button>
 
         <div role="alert">{problem && <p className="break-words border-l-4 border-pen pl-3 font-medium">{problem}</p>}</div>
@@ -107,13 +113,13 @@ export function RepoStart({ onMap }: { onMap: (map: RepoMapData) => void }) {
               </>
             )}
             {status.step === "drawing" && <Waiting>Working out how the parts fit together…</Waiting>}
-            <button type="button" onClick={cancel} className="min-h-11 underline">Cancel</button>
+            {status.step === "example" ? <Waiting>Opening the saved example…</Waiting> : <button type="button" onClick={cancel} className="min-h-11 underline">Cancel</button>}
           </div>
         )}
 
         <p className="text-sm">
-          Your browser reads the repo straight from GitHub. To name the parts, an outline of the files, their imports and a
-          shortened README are sent to an AI service.
+          Your browser reads the repo straight from GitHub. An outline of its files, a shortened README, the
+          pieces of code we ask about and your answers are sent to an AI service.
         </p>
       </form>
     </>

@@ -18,7 +18,7 @@
 }
 
 /* Heat colours are picked by status name at runtime. */
-@source inline("bg-{proven,shaky,gap,untested}");
+@source inline("{bg,fill}-{proven,shaky,gap,untested}");
 
 :root {
   color-scheme: light;

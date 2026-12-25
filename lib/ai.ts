@@ -82,6 +82,9 @@ export type Problem =
   | "mark conflicts with the prediction"
   | "too few valid components"
   | "too many unknown file paths"
+  | "too few usable places"
+  | "questions failed the evidence check"
+  | "not one of the remaining questions"
   | "no usable candidates"
   | "no candidate gave the student's answer";
 
@@ -94,6 +97,9 @@ type Ask<T> = {
   /** "none" is faster; "low" thinks a little first. */
   effort?: "none" | "low";
   input: string;
+  /** What to send the fallback model instead, when it should only fill in what is missing. */
+  retryInput?: () => string;
+  maxTokens?: number;
   /** Overrides the usual [main, fallback] timeouts for a slow route. */
   timeouts?: [number, number];
   properties: Json;
@@ -142,9 +148,9 @@ async function callModel<T>(model: string, ask: Ask<T>, last: boolean): Promise<
         model,
         store: false,
         reasoning: { effort: ask.effort ?? "low" },
-        max_output_tokens: 4_000, // includes reasoning tokens
+        max_output_tokens: ask.maxTokens ?? 4_000, // includes reasoning tokens
         instructions: ask.instructions,
-        input: ask.input,
+        input: last ? (ask.retryInput?.() ?? ask.input) : ask.input,
         text: {
           format: {
             type: "json_schema",

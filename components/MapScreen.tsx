@@ -1,13 +1,13 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { coverage, type RepoScan } from "@/lib/github";
-import { componentLinks, hasImportGraph, type Component, type Outline } from "@/lib/repo";
+import { coverage } from "@/lib/github";
+import { toExample, type Prepared, type RepoMapData } from "@/lib/prepare";
+import { componentLinks, hasImportGraph, type Outline } from "@/lib/repo";
 import { Source } from "./Belief";
 import { RepoMap } from "./RepoMap";
-
-/** `summary` is null when AI was unavailable and the parts are folders. */
-export type RepoMapData = { scan: RepoScan; summary: string | null; components: Component[] };
+import { SavedNote } from "./RepoReview";
+import { Waiting } from "./Waiting";
 
 const SKIPPED: Record<string, string> = {
   secret: "that may hold secrets",
@@ -37,7 +37,18 @@ function FileList({ files, outlines }: { files: string[]; outlines: Map<string, 
   );
 }
 
-export function MapScreen({ map, onNewRepo }: { map: RepoMapData; onNewRepo: () => void }) {
+type Props = { map: RepoMapData; /** Missing while the questions are being written. */ prepared?: Prepared; onStart: () => void; onNewRepo: () => void };
+
+/** Development only: writes the file behind the "Saved example" button. */
+function saveExample(map: RepoMapData, { questions }: Prepared) {
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(new Blob([JSON.stringify(toExample(map, questions, new Date().toISOString().slice(0, 10)))], { type: "application/json" }));
+  link.download = "example-repo.json";
+  link.click();
+  URL.revokeObjectURL(link.href);
+}
+
+export function MapScreen({ map, prepared, onStart, onNewRepo }: Props) {
   const { scan, summary, components } = map;
   const [selected, setSelected] = useState<string | null>(null);
   const title = useRef<HTMLHeadingElement>(null);
@@ -70,6 +81,7 @@ export function MapScreen({ map, onNewRepo }: { map: RepoMapData; onNewRepo: () 
         <button type="button" onClick={onNewRepo} className="min-h-11 underline">Scan another repo</button>
       </div>
       <h1 ref={title} tabIndex={-1} className="break-words font-display text-3xl font-bold outline-none sm:text-5xl">{scan.name}</h1>
+      <SavedNote map={map} />
       {summary ? (
         <div className="mt-3 space-y-2">
           <Source of="ai" />
@@ -90,6 +102,24 @@ export function MapScreen({ map, onNewRepo }: { map: RepoMapData; onNewRepo: () 
         )}
         {scan.failed > 0 && (
           <p className="font-medium">GitHub didn&apos;t send {scan.failed} of the chosen files, so they aren&apos;t on the map. Scan again to retry.</p>
+        )}
+      </div>
+
+      <div aria-live="polite" className="mt-5 space-y-2">
+        {prepared?.questions.length === 0 ? (
+          <p className="border-l-4 border-pen pl-3 font-medium">We couldn&apos;t make a question here that passes our checks, so there&apos;s no viva for this repo. Try another one.</p>
+        ) : (
+          <button type="button" onClick={onStart} disabled={!prepared} className="button-main">Start my viva</button>
+        )}
+        {!prepared && <Waiting>Writing your questions and checking them against the code. Have a look at the map.</Waiting>}
+        {prepared && prepared.questions.length > 0 && (
+          <p className="text-sm">
+            {prepared.questions.length} {prepared.questions.length === 1 ? "question" : "questions"}, each checked against the real code.
+            {!prepared.usedAi && " AI wasn't available, so they come only from the import graph and from running code."}
+          </p>
+        )}
+        {process.env.NODE_ENV === "development" && prepared && !map.saved && (
+          <button type="button" onClick={() => saveExample(map, prepared)} className="text-sm underline">Save as the example (development only)</button>
         )}
       </div>
 

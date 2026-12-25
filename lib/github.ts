@@ -14,6 +14,8 @@ export class RepoError extends Error {}
 export type RepoScan = {
   name: string; // owner/repo
   branch: string;
+  /** Everything was read at this commit, so links to its lines never move. */
+  commit: string;
   description: string;
   readme: string;
   outlines: Outline[];
@@ -21,11 +23,16 @@ export type RepoScan = {
   /** Every file in the repo, of any kind. */
   allFiles: number;
   codeFiles: number;
+  /** Indexes of outlines that import repo files we didn't read. */
+  openEnded: number[];
   /** README and tsconfig files that were read as well. */
   extraFiles: string[];
   skipped: Record<string, number>;
   failed: number;
   truncated: boolean;
+  /** Contents of the files read, by path, and every path in the repo. Both stay in the browser. */
+  sources: Record<string, string>;
+  paths: string[];
 };
 
 export type Progress = { step: "finding" } | { step: "reading"; done: number; total: number };
@@ -42,11 +49,11 @@ export function parseRepoUrl(input: string): { owner: string; repo: string; ref:
 
 const encodePath = (path: string) => path.split("/").map(encodeURIComponent).join("/");
 
-async function api(path: string, signal: AbortSignal): Promise<Response> {
+async function api(path: string, signal: AbortSignal, accept = "application/vnd.github+json"): Promise<Response> {
   let response: Response;
   try {
     response = await fetch(`https://api.github.com/${path}`, {
-      headers: { accept: "application/vnd.github+json" },
+      headers: { accept },
       signal: AbortSignal.any([signal, AbortSignal.timeout(LIST_TIMEOUT_MS)]),
     });
   } catch (e) {
@@ -68,9 +75,13 @@ const EMPTY = "This repo is empty. Push some code to it, or try another repo.";
 
 async function readTree(owner: string, repo: string, refs: string[], signal: AbortSignal) {
   for (const ref of refs) {
-    const response = await api(`repos/${owner}/${repo}/git/trees/${encodeURIComponent(ref)}?recursive=1`, signal);
-    if (response.status === 409) throw new RepoError(EMPTY);
-    if (response.status === 404 || response.status === 422) continue;
+    const found = await api(`repos/${owner}/${repo}/commits/${encodeURIComponent(ref)}`, signal, "application/vnd.github.sha");
+    if (found.status === 409) throw new RepoError(EMPTY);
+    if (found.status === 404 || found.status === 422) continue;
+    if (!found.ok) throw failure(found.status);
+    const commit = (await found.text()).trim();
+    const response = await api(`repos/${owner}/${repo}/git/trees/${commit}?recursive=1`, signal);
+    if (response.status === 404) throw new RepoError(EMPTY);
     if (!response.ok) throw failure(response.status);
     const { tree, truncated } = (await response.json()) as {
       tree: { path: string; type: string; mode: string; size?: number }[];
@@ -78,7 +89,7 @@ async function readTree(owner: string, repo: string, refs: string[], signal: Abo
     };
     // Symlinks (mode 120000) hold only a path, not code.
     const files: TreeFile[] = tree.filter((t) => t.type === "blob" && t.mode !== "120000").map((t) => ({ path: t.path, size: t.size ?? 0 }));
-    return { ref, files, truncated };
+    return { ref, commit, files, truncated };
   }
   throw new RepoError(`There's no branch called "${refs[0]}" in this repo. Check the link, or leave out the part after /tree/.`);
 }
@@ -96,7 +107,7 @@ export async function scanRepo(url: string, onProgress: (p: Progress) => void, s
 
   // Branch names may contain slashes, and a link may also point at a folder inside a branch.
   const refs = link.ref ? [...new Set([link.ref, link.ref.split("/")[0]])] : [info.default_branch];
-  const { ref, files, truncated } = await readTree(owner, repo, refs, signal);
+  const { ref, commit, files, truncated } = await readTree(owner, repo, refs, signal);
   if (!files.length) throw new RepoError(EMPTY);
 
   const all = new Set(files.map((f) => f.path));
@@ -114,7 +125,7 @@ export async function scanRepo(url: string, onProgress: (p: Progress) => void, s
       while (next < list.length) {
         const { path } = list[next++];
         try {
-          const file = await fetch(`https://raw.githubusercontent.com/${owner}/${repo}/${encodePath(ref)}/${encodePath(path)}`, {
+          const file = await fetch(`https://raw.githubusercontent.com/${owner}/${repo}/${commit}/${encodePath(path)}`, {
             signal: AbortSignal.any([signal, AbortSignal.timeout(FILE_TIMEOUT_MS)]),
           });
           if (!file.ok) throw new Error(String(file.status));
@@ -150,19 +161,26 @@ export async function scanRepo(url: string, onProgress: (p: Progress) => void, s
     throw new RepoError(failed ? "GitHub stopped sending files. Wait a minute, then scan again." : "All the code here looks generated or minified, so there's nothing useful to map.");
 
   const extraFiles = [...contents.keys()].filter((p) => !languageOf(p));
+  const known = new Set(code.map((f) => f.path));
+  const targets = importTargets(code, all, configFiles(), true);
   return {
     name: info.full_name,
     branch: ref,
+    commit,
     description: info.description ?? "",
     readme: contents.get(extraFiles.find((p) => /^readme/i.test(p)) ?? "") ?? "",
     outlines: code.map((f) => outline(f.path, f.content)),
     edges: importGraph(code, all, configFiles()),
+    openEnded: targets.flatMap((t, i) => (t.every((p) => known.has(p) || !languageOf(p)) ? [] : [i])),
     allFiles: files.length,
     codeFiles: codeFiles - generated,
     extraFiles,
     skipped: generated ? { ...skipped, generated: (skipped.generated ?? 0) + generated } : skipped,
     failed,
     truncated,
+    // Configs stay too: aliases are needed again to find import lines.
+    sources: Object.fromEntries([...code.map((f) => [f.path, f.content]), ...configFiles()]),
+    paths: files.map((f) => f.path),
   };
 }
 

@@ -4,7 +4,7 @@ import { useEffect, useRef, type CSSProperties } from "react";
 import type { LineStatus } from "@/lib/engine";
 import { STATUS_WORD, diffLine } from "@/lib/viva";
 
-const ICON: Record<LineStatus, string> = {
+export const ICON: Record<LineStatus, string> = {
   proven: "M2 6.5 5 9.5 10 3",
   shaky: "M1.5 7c1.5-3 3-3 4.5-1s3 2 4.5-1",
   gap: "M2.5 2.5l7 7M9.5 2.5l-7 7",
@@ -49,6 +49,13 @@ export function PenChange({ change, plain }: { change: Change; plain: boolean })
 
 type Props = {
   source: string;
+  /** The number of the first line shown, for part of a file. */
+  first?: number;
+  label?: string;
+  /** Scrolled into view at first, but not marked. */
+  startAt?: number;
+  /** Lines the answer rests on, outlined once it is known. */
+  marked?: { start: number; end: number };
   change?: Change;
   heat?: Record<string, { status: LineStatus }>;
   /** The line that has just been marked, animated once. */
@@ -59,7 +66,7 @@ type Props = {
   className?: string;
 };
 
-export function CodeSheet({ source, change, heat = {}, sweep, selected, onSelect, compactTags, className = "" }: Props) {
+export function CodeSheet({ source, first = 1, label = "Your code", startAt, marked, change, heat = {}, sweep, selected, onSelect, compactTags, className = "" }: Props) {
   const sheet = useRef<HTMLDivElement>(null);
   const changedLine = change?.line;
   const changeId = change?.id;
@@ -69,23 +76,24 @@ export function CodeSheet({ source, change, heat = {}, sweep, selected, onSelect
     const box = sheet.current;
     const row = box?.querySelector<HTMLElement>("[data-current]");
     if (box && row) box.scrollTop = row.offsetTop - box.clientHeight / 2 + row.offsetHeight / 2;
-  }, [changedLine, changeId]);
+  }, [changedLine, changeId, marked?.start]);
 
   return (
     <div
       ref={sheet}
       role="region"
-      aria-label="Your code"
+      aria-label={label}
       tabIndex={0}
       className={`relative overflow-y-auto border border-rule bg-paper font-mono text-[13px] leading-7 sm:text-sm sm:leading-8 ${className}`}
     >
       <ol>
         {source.replace(/\n+$/, "").split("\n").map((raw, i) => {
-          const n = i + 1;
+          const n = i + first;
           const text = raw.replace(/\t/g, "    ").trimEnd();
           const indent = text.length - text.trimStart().length;
           const status = heat[n]?.status;
           const isCurrent = changedLine === n;
+          const isMarked = marked && n >= marked.start && n <= marked.end;
           const swept = sweep?.line === n;
           const body = (
             <>
@@ -111,7 +119,7 @@ export function CodeSheet({ source, change, heat = {}, sweep, selected, onSelect
           );
           const row = "relative flex w-full min-w-0 flex-1 items-baseline gap-2 pl-3 pr-2 text-left";
           return (
-            <li key={n} data-current={isCurrent || undefined} className="flex border-b border-rule last:border-b-0">
+            <li key={n} data-current={isCurrent || n === (marked?.start ?? startAt) || undefined} className={`flex border-b border-rule last:border-b-0 ${isMarked ? "bg-rule font-bold" : ""}`}>
               <span
                 className={`w-9 shrink-0 select-none border-r border-pen/50 pr-2 text-right ${
                   isCurrent ? "font-bold text-pen" : "text-ink/65"

@@ -10,7 +10,7 @@ export type OutlineItem = { line: number; kind: "function" | "class" | "type" | 
 export type Outline = { path: string; language: string; lines: number; items: OutlineItem[] };
 export type Component = { id: string; name: string; purpose: string; files: string[] };
 /** Indexes into the list of outlines: `from` imports `to`. */
-export type Edge = { from: number; to: number };
+export type Edge = { from: number; to: number; /** Imports only types, so a change in behaviour can't travel along it. */ types?: true };
 
 const LANGUAGES: Record<string, string> = {
   js: "JavaScript", jsx: "JavaScript", mjs: "JavaScript", cjs: "JavaScript",
@@ -63,6 +63,9 @@ const ROUTE_DIR = /^(routes?|routers?|api|controllers?|handlers?|views|endpoints
 const CORE_DIR = /^(src|lib|core|packages|server|client|services?|models?|internal|pkg|cmd|components|hooks|store|domain)$/i;
 const TEST = /(^|\/)(tests?|__tests__|specs?|e2e|testing|__mocks__|fixtures|cypress)(\/|$)|[._-](test|spec|stories|e2e)\.\w+$|(^|\/)(test_[^/]+|conftest)\.py$/i;
 const SIDE_DIR = /(^|\/)(examples?|docs?(_src)?|[\w-]*-docs|demos?|benchmarks?|bench|scripts?|tools|samples?|tutorials?|playgrounds?|website|\.github|\.storybook)\//i;
+export const isTest = (path: string) => TEST.test(path);
+/** Tests, examples, docs and tooling: they use the project rather than being part of how it works. */
+export const isSide = (path: string) => TEST.test(path) || SIDE_DIR.test(path);
 const LOW_VALUE = /\.d\.[mc]?ts$|(^|\/)(migrations|locales?|i18n|translations)\//i;
 const CONFIG = /(^|\/)(\.[^/]+|[\w.-]*\.?(config|conf|setup|rc)|setup|noxfile|tasks|gulpfile|gruntfile|settings)\.\w+$/i;
 
@@ -493,7 +496,9 @@ function resolveScript(from: string, spec: string, all: Set<string>, scopes: Ali
   return null;
 }
 
-function scriptImports({ code, bare }: Masked): string[] {
+const TYPE_IMPORT = /^(import|export)\s+(type\s+(?!from\b|,)|\{\s*(type\s+[\w$]+(\s+as\s+[\w$]+)?\s*,?\s*)+\}\s*from)/;
+
+function scriptImports({ code, bare }: Masked, runtimeOnly: boolean): string[] {
   const found: string[] = [];
   const patterns = [
     /\b(?:import|export)\b[^;'"()]*?\bfrom\s*(["'])([^"'\n]+)\1/g,
@@ -503,7 +508,7 @@ function scriptImports({ code, bare }: Masked): string[] {
   for (const pattern of patterns)
     for (const m of code.matchAll(pattern))
       // The keyword must be real code, not words inside a string.
-      if (bare[m.index] === code[m.index]) found.push(m[2]);
+      if (bare[m.index] === code[m.index] && !(runtimeOnly && TYPE_IMPORT.test(m[0]))) found.push(m[2]);
   return found;
 }
 
@@ -549,23 +554,27 @@ function pythonImports(from: string, { bare }: Masked, all: Set<string>): string
 /** Edges between the files that were read. `all` is every path in the repo, so names resolve correctly. */
 export function importGraph(files: { path: string; content: string }[], all: Set<string>, configs: Map<string, string>): Edge[] {
   const index = new Map(files.map((f, i) => [f.path, i]));
+  const real = importTargets(files, all, configs, true);
   return importTargets(files, all, configs).flatMap((targets, from) =>
-    targets.flatMap((target) => {
+    targets.flatMap((target): Edge[] => {
       const to = index.get(target);
-      return to === undefined || to === from ? [] : [{ from, to }];
+      if (to === undefined || to === from) return [];
+      return [real[from].includes(target) ? { from, to } : { from, to, types: true }];
     }),
   );
 }
 
 /** For each file, the repo files it imports, whether or not we have read them. */
-export function importTargets(files: { path: string; content: string }[], all: Set<string>, configs: Map<string, string>): string[][] {
+export function importTargets(files: { path: string; content: string }[], all: Set<string>, configs: Map<string, string>, runtimeOnly = false): string[][] {
   const scopes = readAliases(configs);
   return files.map(({ path, content }) => {
     const language = languageOf(path) ?? "";
     if (!hasImportGraph(language)) return [];
     const masked = maskFor(language, content);
+    // Python's own way of importing only types.
+    if (runtimeOnly && language === "Python") masked.bare = masked.bare.replace(/^([ \t]*)if[ \t]+(?:\w+\.)?TYPE_CHECKING:[^\n]*(?:\n(?:\1[ \t]+[^\n]*|[ \t]*(?=\n)))*/gm, (block) => block.replace(/[^\n]/g, " "));
     const targets =
-      language === "Python" ? pythonImports(path, masked, all) : scriptImports(masked).map((spec) => resolveScript(path, spec, all, scopes));
+      language === "Python" ? pythonImports(path, masked, all) : scriptImports(masked, runtimeOnly).map((spec) => resolveScript(path, spec, all, scopes));
     return [...new Set(targets)].filter((t) => t !== null);
   });
 }

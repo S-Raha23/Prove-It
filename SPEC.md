@@ -7,7 +7,7 @@
 **Users:** a student checking themselves before a viva or interview (primary); a teacher watching over their shoulder (secondary).
 
 ## The flow
-One page. No navigation bar, no marketing sections below the fold. The start screen has two tabs: **GitHub repo** (default) and **Paste a function**. The function viva is steps 1 to 4 below. The repo viva starts with the map described in "Repo viva".
+One page. No navigation bar, no marketing sections below the fold. The start screen has two tabs: **GitHub repo** (default) and **Paste a function**. The function viva is steps 1 to 4 below. The repo viva is described in "Repo viva".
 
 ### 1. Start: Paste a function
 - Headline, one sentence of explanation, and a code editor with line numbers. A plain textarea with a line gutter is enough.
@@ -54,13 +54,13 @@ This is the core of the product. AI proposes one-line edits of the changed progr
 - Small print: "This is practice feedback, not proof of who wrote the code. Don't use it alone to grade or accuse anyone."
 
 ## Repo viva
-Stage built so far: read a public repo and draw its map. Questions come later.
+Read a public repo, draw its map, ask up to 5 questions about it, then colour the map with the result.
 
 ### Start: GitHub repo
-A URL field, one example repo button and a **Scan** button. Accept `github.com/owner/repo` and `/tree/branch` links. Public repos only.
+A URL field, one example button and a **Scan** button. Accept `github.com/owner/repo` and `/tree/branch` links. Public repos only. The example button opens a saved scan and questions from a static file, `public/example-repo.json`, labelled "Saved example", so it works when GitHub or AI is down. Answers to it are still marked live.
 
 ### Reading the repo (in the browser, never on our server)
-- Repo info and the recursive file tree come from `api.github.com`, contents from `raw.githubusercontent.com`. Both allow browser requests. This uses each visitor's own GitHub limit and needs no token.
+- Repo info and the recursive file tree come from `api.github.com`, contents from `raw.githubusercontent.com`. Both allow browser requests. The branch is first resolved to a commit, and everything is read at that commit, so later links point at the same lines. This uses each visitor's own GitHub limit (three lookups a scan) and needs no token.
 - Clear messages for: not found or private, rate limited (with the reset time), empty repo, no supported code. If GitHub marks the tree as truncated, say so and map the part it sent.
 - Skip dependencies, build output, lock files, generated or minified files, binaries, anything over 100 KB, and any file that may hold secrets (`.env*`, keys, credentials).
 - Rank files so big repos work: entry points, routes, core source folders and README first; tests, config and styles last. Read at most 80 files and 1 MB in total, 8 at a time, with visible progress. A repo that doesn't fit is read in two rounds: the best-ranked files first, then the files those import most. The README and any `tsconfig` or `jsconfig` files (needed to resolve aliases) count towards the 80.
@@ -74,6 +74,37 @@ A URL field, one example repo button and a **Scan** button. Accept `github.com/o
 - Components as a clean SVG diagram. An arrow means "imports from" and comes only from the real import graph, never from AI. Clicking a component lists its files. On a phone, components stack vertically.
 - Files the AI left out are listed as not placed, never hidden.
 - All repo text is untrusted: delimit it in prompts, never follow instructions in it, and render it as text.
+- Button: **Start my viva**. Questions are prepared while the map is on screen.
+
+### The questions
+Up to 5, spread across components, from overview to detail. Never trivia such as names, versions or line counts. Every question is something the author ought to know. Use at least three types where the repo allows; skip any that don't suit it.
+
+| Type | What it asks | Right answer comes from | Label |
+|---|---|---|---|
+| What breaks? | If this file changed, which parts are affected? Tick all that apply | the import graph | Verified from the import graph |
+| Follow the flow | Put 4 real steps of a feature in order | AI, citing a checked line for each step | Marked by AI against these lines |
+| Spot the change | A real snippet with one line edited by AI. What would go wrong? | AI, with the original line held by us | Marked by AI against these lines |
+| Why is it built this way? | An open question about a decision in the code | AI, against the quoted lines | Marked by AI against these lines |
+| Run it | One question from the existing engine on a small, self-contained Python function, belief feature included | running it | Verified by running it |
+
+- **Evidence.** Every question carries file, start line, end line and an exact quote. Plain code confirms that the quote is in that file, and corrects the line numbers if only they are off. A question that fails is dropped. AI writes one spare, and a replacement is requested once if there still aren't enough or a whole type would be lost. Show fewer than 5 rather than an unverified one.
+- **More checks in plain code.** A flow's steps come from at least two functions, and steps in the same function follow its line order. An edit changes exactly one line of real code, not a comment.
+- **Imports.** "What breaks?" ignores type-only imports, tests and examples. A part is offered as "not affected" only if its import chain stays within the files we read.
+- **Without AI** the viva uses only "What breaks?" and "Run it", and says so.
+
+### Asking
+- Every question has a picture: the map with the relevant components highlighted, or the code with its file name and line numbers. The highlight never reveals the answer: "What breaks?" hides the arrows, "Follow the flow" hides line numbers, and "Spot the change" doesn't mark the line, until the answer is in.
+- "I'm not sure" skips a question. It counts as 0.
+- Written answers follow the rules of `/api/judge`: 0 to 2, an exact quote from the student, one sentence of feedback and one follow-up at most, which can raise the mark by 1.
+- "What breaks?" and "Follow the flow" are marked by plain code: exact is 2, one slip is 1 (one wrong tick, or one pair of neighbours swapped), anything else 0.
+- After a wrong or vague answer (and its follow-up), show "What the code does" beside "What you seem to think it does", with a link to the exact lines on GitHub at the scanned commit.
+- After such an answer AI picks which remaining question comes next, to probe that weakness. If it can't within a few seconds, keep the normal order.
+
+### Repo result
+- The map is the hero. Each component is Proven, Shaky, Gap or Not tested, with the same colours, icons, words and thresholds as the heatmap. A question counts for one component. An answer AI couldn't mark leaves it Not tested.
+- Coverage: components tested, and code files read out of the total.
+- Click a component to see its questions, your answers and the code.
+- What you understand, what you seem to misunderstand, and the first file to reread (the file behind the lowest mark, chosen by plain code).
 
 ## Engine contract
 Worker: `new Worker("/pyworker.js", { type: "module" })`. It sends `{type:"ready"}` or `{type:"fatal", error}`. Requests are `{...payload, id}` with a unique `id` placed last, because samples also have an `id`. Replies are `{id, result}`.
@@ -94,7 +125,7 @@ Wrap the worker in one typed client. Each request times out after 12 seconds: te
 ## AI routes
 All server-side POST, calling the OpenAI Responses API (`{LLM_BASE_URL}/responses`) with `LLM_MODEL`: `reasoning.effort` low so replies fit the timeout, `store: false`, and a strict JSON schema in `text.format`. Validate input with length caps: source 6,000 characters, any student text 600. Parse defensively and still validate the shape. On failure return `{ok:false}` with status 200. Add a simple per-IP in-memory limit of 40 requests per 10 minutes and note in the README that it is best-effort on serverless.
 
-**Which model.** Every call goes through one shared helper that takes a validate function per route. `LLM_MODEL` (Luna) answers first, with an 8-second timeout. `LLM_FALLBACK_MODEL` (Terra) gets one try, with a 12-second timeout (repo-map allows more), only when a check in our code finds Luna's reply not good enough. Never call Terra more than once per request. If Terra's reply also fails, use the route's no-AI fallback.
+**Which model.** Every call goes through one shared helper that takes a validate function per route. `LLM_MODEL` (Luna) answers first, with an 8-second timeout. `LLM_FALLBACK_MODEL` (Terra) gets one try, with a 12-second timeout (repo-map and repo-questions allow more, repo-next less), only when a check in our code finds Luna's reply not good enough. Never call Terra more than once per request. If Terra's reply also fails, use the route's no-AI fallback.
 
 | Route | Switch to Terra when |
 |---|---|
@@ -102,7 +133,10 @@ All server-side POST, calling the OpenAI Responses API (`{LLM_BASE_URL}/response
 | judge | the evidence quote isn't in the student's text, or the mark conflicts with the prediction (right with 0, wrong with 2). Terra's mark stands either way |
 | belief | the engine finds that no Luna candidate gives the student's answer. This is the second attempt; there is no third |
 | repo-map | fewer than 4 valid components, or over 30% of its file paths don't exist. Accept fewer components for very small repos |
-| repo-questions (when it exists) | fewer than 4 of 5 questions pass the evidence check. Ask Terra only for the missing ones |
+| repo-questions, choose | fewer usable places than asked for |
+| repo-questions, write | too few questions pass the evidence check, or a type is lost. Ask Terra once, only for the missing ones, saying why they failed, and keep the ones that passed |
+| repo-judge | the evidence quote isn't in the student's text |
+| repo-next | the pick isn't one of the remaining questions |
 
 - Don't switch for a bad key, no credits, a request OpenAI refuses (any 4xx) or our own rate limit. Use the no-AI fallback.
 - `LLM_FALLBACK_DAILY_LIMIT` caps Terra calls per day (UTC), default 60. After that, use the no-AI fallback. It is in memory, so best-effort on serverless; say so in the README.
@@ -134,6 +168,18 @@ Fallback: the normal follow-up.
 - 45 seconds in total, matching `maxDuration`: 18 for Luna and 25 for Terra.
 Fallback: group files by folder.
 
+**POST /api/repo-questions**, called twice:
+- `{step: "choose", files, components: [{name, purpose, files: number[]}], hubs: number[], want}` → `{ok, places: [{type, component, focus, spots: [{file, line}]}], hub}`. From the map and outlines only. `hubs` are files that suit "What breaks?", found by plain code; AI picks the one worth asking about.
+- `{step: "write", repo, summary, need, places: [{type, component, focus, excerpts: [{file, start, code}]}]}` → `{ok, questions: [{place, question, answer, evidence, edit?, steps?}]}`. Gets the real code from those places, at most 60 lines each, never the whole repo.
+- Both have `maxDuration` 60. Every question is checked on the server against the excerpt and again in the browser against the whole file.
+Fallback: the questions that need no AI.
+
+**POST /api/repo-judge** `{type, question, code, changed?, reference, reason, followUpQuestion?, followUpAnswer?}` → the `/api/judge` reply plus `seems: string|null`, the idea the answer seems to show. The code outranks the reference answer. Fallback: `reasoning: null`, and show the reference answer unmarked.
+
+**POST /api/repo-next** `{weakness, remaining: [{type, component, question}]}` → `{ok, next}`. Fallback: the normal order.
+
+**POST /api/repo-report** `{results}` → `{ok, understands, misunderstands}`. Fallback: sentences built from the marks.
+
 **POST /api/report** `{source, results}` → `{ok, understands, gap, practise}`
 One sentence each, using only the supplied results, including each matched misconception and its status. Fallback: build the sentences from the heatmap and the matched misconceptions.
 
@@ -147,6 +193,8 @@ Idea: an oral exam marked by hand. The code is the answer sheet; the examiner's 
 - Works at 360 px wide: code above, question below. Every control works by keyboard with visible focus. Status is never colour alone. Announce the reveal with `aria-live`.
 
 ## Honest limits (README and submission)
+- In the repo viva, plain code proves that each quoted line exists, not that AI's question about it is a good one. Flow orders and written answers are AI's reading of the lines shown.
+- "What breaks?" follows imports between the files read. A part can also depend on a file in ways imports don't show.
 - The repo map covers only the files read, at most 80. Import arrows cover JavaScript, TypeScript and Python, and miss imports built at run time or between packages of a monorepo by package name.
 - Python functions with small, literal inputs and outputs only.
 - Someone can still ask another AI for the answers. It works best for self-practice or supervised vivas.

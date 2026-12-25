@@ -112,6 +112,17 @@ test("resolves Python imports", () => {
   assert.deepEqual(graph({ "scripts/run.py": "import helper", "scripts/helper.py": "" }), ["scripts/run.py > scripts/helper.py"]);
 });
 
+test("tells type-only imports apart", () => {
+  const kinds = (path, content, target) => importGraph([{ path, content }, { path: target, content: "" }], new Set([path, target, "p/__init__.py"]), new Map()).map((e) => Boolean(e.types));
+  assert.deepEqual(kinds("a.ts", "import type { X } from './b';", "b.ts"), [true]);
+  assert.deepEqual(kinds("a.ts", "import {type X, type Y as Z} from './b';", "b.ts"), [true]);
+  assert.deepEqual(kinds("a.ts", "import {type X, y} from './b';", "b.ts"), [false]);
+  assert.deepEqual(kinds("a.ts", "import type from './b';", "b.ts"), [false]);
+  assert.deepEqual(kinds("a.ts", "import type { X } from './b';\nimport { y } from './b';", "b.ts"), [false]);
+  assert.deepEqual(kinds("p/a.py", "import typing as t\nif t.TYPE_CHECKING:\n    import re\n\n    from .b import X\n", "p/b.py"), [true]);
+  assert.deepEqual(kinds("p/a.py", "if t.TYPE_CHECKING:\n    import re\nfrom .b import X\n", "p/b.py"), [false]);
+});
+
 test("groups by folder, links components and keeps the AI request within its cap", () => {
   const paths = ["main.py", ...["a", "b", "c"].flatMap((d) => [1, 2, 3].map((n) => `src/${d}/${n}.py`)), "docs/conf.py"];
   const groups = groupByFolder(paths);

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { getEngine, type AnswerKind, type BeliefCandidate } from "@/lib/engine";
 import { judge, proposeBeliefs } from "@/lib/ask";
 import { errorText, isUnsure, outcome, predicted, raiseMark, toResults, type Attempt, type Belief, type Heatmap, type Viva } from "@/lib/viva";
@@ -13,7 +13,7 @@ const FULL_VIVA = 5;
 const MIN_REASON = 10;
 const LONGEST_WAIT_MS = 27_000; // for unfinished AI work before showing the result
 
-function FollowUp({ question, onAnswer, onSkip }: { question: string; onAnswer: (answer: string) => void; onSkip: () => void }) {
+export function FollowUp({ question, onAnswer, onSkip }: { question: string; onAnswer: (answer: string) => void; onSkip: () => void }) {
   const [answer, setAnswer] = useState("");
   return (
     <form
@@ -41,9 +41,12 @@ function FollowUp({ question, onAnswer, onSkip }: { question: string; onAnswer: 
   );
 }
 
-type Props = { viva: Viva; onFinish: (attempts: Attempt[], heat: Heatmap) => void };
+/** Set when this is one question of a repo viva. */
+export type Embed = { header: ReactNode; intro: ReactNode; /** Shown once answered. */ link: ReactNode; label: string; start: number; end: number; next: string };
 
-export function VivaScreen({ viva, onFinish }: Props) {
+type Props = { viva: Viva; embed?: Embed; onFinish: (attempts: Attempt[], heat: Heatmap) => void };
+
+export function VivaScreen({ viva, embed, onFinish }: Props) {
   const total = viva.questions.length;
   const [index, setIndex] = useState(0);
   const [attempts, setAttempts] = useState<Attempt[]>([]);
@@ -247,11 +250,13 @@ export function VivaScreen({ viva, onFinish }: Props) {
 
   return (
     <main className="mx-auto w-full max-w-6xl px-4 pb-10 pt-4 sm:pt-8">
-      <div className="mb-3 flex items-baseline justify-between gap-4 text-sm">
-        <p className="font-display text-lg font-bold text-pen">Prove It</p>
-        <p>Question {index + 1} of {total}</p>
-      </div>
-      {index === 0 && total < FULL_VIVA && (
+      {embed?.header ?? (
+        <div className="mb-3 flex items-baseline justify-between gap-4 text-sm">
+          <p className="font-display text-lg font-bold text-pen">Prove It</p>
+          <p>Question {index + 1} of {total}</p>
+        </div>
+      )}
+      {!embed && index === 0 && total < FULL_VIVA && (
         <p className="mb-3 text-sm">
           This code gave {total === 1 ? "1 good question" : `${total} good questions`}, so your viva is short. For more,
           try another example input next time.
@@ -260,7 +265,9 @@ export function VivaScreen({ viva, onFinish }: Props) {
 
       <div className="grid items-start gap-5 md:grid-cols-2 md:gap-8">
         <CodeSheet
-          source={viva.source}
+          source={embed ? viva.source.split("\n").slice(embed.start - 1, embed.end).join("\n") : viva.source}
+          first={embed?.start}
+          label={embed?.label}
           change={question}
           heat={heat}
           sweep={attempt && { line: question.line, id: question.id }}
@@ -269,6 +276,7 @@ export function VivaScreen({ viva, onFinish }: Props) {
         />
 
         <div className="min-w-0">
+          {embed?.intro}
           <h1
             ref={revealed ? undefined : heading}
             tabIndex={-1}
@@ -348,6 +356,7 @@ export function VivaScreen({ viva, onFinish }: Props) {
                 {verdictTitle}
               </h2>
               <Verdict key={question.id} attempt={attempt} />
+              {embed?.link}
               {attempt.belief?.test && attempt.belief.answer === undefined && !attempt.belief.skipped && !busy && (
                 <BeliefTestForm
                   key={`test-${question.id}`}
@@ -366,9 +375,9 @@ export function VivaScreen({ viva, onFinish }: Props) {
                 />
               )}
               {problem && <p role="alert" className="border-l-4 border-pen pl-3 font-medium">{problem}</p>}
-              {busy && <Waiting>Preparing your result…</Waiting>}
+              {busy && <Waiting>{embed ? "Finishing the marking…" : "Preparing your result…"}</Waiting>}
               <button type="button" onClick={advance} disabled={busy} className="button-main">
-                {index + 1 < total ? "Next question" : "See my result"}
+                {index + 1 < total ? "Next question" : (embed?.next ?? "See my result")}
               </button>
             </section>
           )}

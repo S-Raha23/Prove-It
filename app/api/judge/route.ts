@@ -1,4 +1,5 @@
 import { MAX_SOURCE, MAX_STUDENT_TEXT, UNTRUSTED, askModel, fence, isObject, route, text } from "@/lib/ai";
+import { MARK_PROPERTIES, checkMark, type Judged } from "@/lib/marking";
 
 export const maxDuration = 30;
 
@@ -19,8 +20,6 @@ Judge what the student actually wrote. Do not fill in ideas they left out. In th
 If a follow-up question and answer are given, mark the explanation and the follow-up answer together, and set "followUp" to null.
 
 ${UNTRUSTED}`;
-
-const squash = (s: string) => s.replace(/\s+/g, " ").trim();
 
 export const POST = route(async (body) => {
   const q = body.question;
@@ -55,29 +54,17 @@ export const POST = route(async (body) => {
     ...(hasFollowUp ? [wrap("follow-up-question", followUpQuestion), wrap("student-follow-up-answer", followUpAnswer)] : []),
   ].join("\n\n");
 
-  const answer = await askModel<{ reasoning: 0 | 1 | 2; evidence: string; feedback: string; followUp: string | null }>({
+  const answer = await askModel<Judged>({
     name: "judge",
     instructions: INSTRUCTIONS,
     input,
-    properties: {
-      evidence: { type: "string" },
-      reasoning: { type: "integer", enum: [0, 1, 2] },
-      feedback: { type: "string" },
-      followUp: { type: ["string", "null"] },
-    },
-    validate: ({ evidence, reasoning, feedback, followUp }, last) => {
-      if (reasoning !== 0 && reasoning !== 1 && reasoning !== 2) return { problem: "wrong shape" };
-      if (typeof feedback !== "string" || !feedback.trim() || feedback.length > 500) return { problem: "wrong shape" };
-      if (typeof evidence !== "string") return { problem: "wrong shape" };
-      const quote = squash(evidence);
-      if (!quote || ![reason, followUpAnswer].some((said) => squash(said).includes(quote)))
-        return { problem: "quote not in the student's text" };
+    properties: MARK_PROPERTIES,
+    validate: (reply, last) => {
+      const checked = checkMark(reply, [reason, followUpAnswer], hasFollowUp);
+      if ("problem" in checked) return checked;
       // Both can be fair, but they are unusual enough for a second opinion, which then stands.
-      if (!last && reasoning === (correct ? 0 : 2)) return { problem: "mark conflicts with the prediction" };
-      const next = typeof followUp === "string" && followUp.trim() && followUp.length <= 400 ? followUp.trim() : null;
-      return {
-        value: { reasoning, evidence: quote, feedback: feedback.trim(), followUp: reasoning < 2 && !hasFollowUp ? next : null },
-      };
+      if (!last && checked.value.reasoning === (correct ? 0 : 2)) return { problem: "mark conflicts with the prediction" };
+      return checked;
     },
   });
   return answer?.value ?? null;
