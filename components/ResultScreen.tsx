@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { BELIEF_WORD, DISCLAIMER, UNMARKED, beliefInContext, fallbackReport, resultText, type Attempt, type Heatmap, type Report, type Viva } from "@/lib/viva";
 import { Source } from "./Belief";
+import { Prose } from "./Prose";
 import { CodeSheet, PenChange } from "./CodeSheet";
 import { Verdict } from "./Verdict";
 import { Waiting } from "./Waiting";
@@ -91,7 +92,7 @@ export function ResultScreen({ viva, attempts, heat, report: written, onRetry, o
                     <p className="text-sm">
                       Line {a.belief!.line} · <span className="font-bold">{BELIEF_WORD[a.belief!.status]}</span>
                     </p>
-                    <p className="break-words">{beliefInContext(a)}</p>
+                    <p className="break-words"><Prose>{beliefInContext(a)}</Prose></p>
                   </li>
                 ))}
               </ul>
@@ -108,9 +109,9 @@ export function ResultScreen({ viva, attempts, heat, report: written, onRetry, o
               ) : (
                 <>
                   {written && <Source of="ai" />}
-                  <p className="break-words">{report.understands}</p>
-                  <p className="break-words">{report.gap}</p>
-                  <p className="break-words">{report.practise}</p>
+                  <p className="break-words"><Prose>{report.understands}</Prose></p>
+                  <p className="break-words"><Prose>{report.gap}</Prose></p>
+                  <p className="break-words"><Prose>{report.practise}</Prose></p>
                 </>
               )}
             </div>

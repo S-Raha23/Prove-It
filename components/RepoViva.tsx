@@ -8,7 +8,8 @@ import { isUnsure, raiseMark } from "@/lib/viva";
 import { RunLabel } from "./Belief";
 import { HeadingLink, PageMap } from "./PageMap";
 import { RepoMap } from "./RepoMap";
-import { AnswerReview, CodePicture, EvidenceLink, Prose, SavedNote } from "./RepoReview";
+import { AnswerReview, CodePicture, EvidenceLink, SavedNote } from "./RepoReview";
+import { Prose } from "./Prose";
 import { FollowUp, VivaScreen } from "./VivaScreen";
 import { Waiting } from "./Waiting";
 

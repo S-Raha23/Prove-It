@@ -5,6 +5,7 @@ import { NO_REFERENCE, pageLink } from "@/lib/page";
 import type { RepoMapData, VivaMap } from "@/lib/prepare";
 import { answerText, codesOf, githubLink, isAboutPage, isWritten, markText, score, seemsFromPicks, statusOf, type Evidence, type RepoAnswer, type RepoQuestion } from "@/lib/questions";
 import { Source } from "./Belief";
+import { Prose } from "./Prose";
 import { CodeSheet, StatusTag } from "./CodeSheet";
 import { Verdict } from "./Verdict";
 
@@ -79,11 +80,6 @@ function Column({ title, children }: { title: string; children: ReactNode }) {
 }
 
 const plain = "break-words";
-
-/** AI text with `code` set in the code font. Everything stays text. */
-export function Prose({ children }: { children: string }) {
-  return children.split(/`([^`\n]+)`/).map((part, i) => (i % 2 ? <code key={i} className="font-mono text-[0.9em]">{part}</code> : part));
-}
 
 /** What they seem to think, from the answer itself or from the examiner. */
 function idea(a: RepoAnswer): string | null {

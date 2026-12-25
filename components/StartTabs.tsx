@@ -30,6 +30,11 @@ export function StartTabs({ tab, onTab, repo, paste, page }: Props) {
       <h1 className="mt-2 text-balance font-display text-3xl font-bold leading-tight sm:text-5xl">
         {tab === "page" ? "You read the page." : "You submitted the code."} Can you prove you understand it?
       </h1>
+      <p className="mt-3 max-w-prose text-lg">
+        {tab === "page"
+          ? "Reading something isn't the same as understanding it. Find the ideas you can't explain before someone else asks."
+          : "AI makes it easy to hand in code that works. Find the lines you can't explain before your viva or interview does."}
+      </p>
       <div role="tablist" aria-label="What to work on" onKeyDown={onKey} className="mt-6 flex border-b border-ink">
         {TABS.map(({ id, label }) => (
           <button

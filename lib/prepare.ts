@@ -186,7 +186,8 @@ export async function loadExample(): Promise<RepoMapData | null> {
   try {
     const response = await fetch(EXAMPLE_URL, { signal: AbortSignal.timeout(20_000) });
     const map = (await response.json()) as RepoMapData;
-    return response.ok && map.saved?.questions.length ? map : null;
+    if (!response.ok || !map.saved?.questions.length) return null;
+    return { ...map, saved: { ...map.saved, questions: inOrder(map.saved.questions) } };
   } catch {
     return null;
   }

@@ -3,8 +3,9 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { getEngine, type AnswerKind, type BeliefCandidate } from "@/lib/engine";
 import { judge, proposeBeliefs } from "@/lib/ask";
-import { errorText, isUnsure, outcome, predicted, raiseMark, toResults, type Attempt, type Belief, type Heatmap, type Viva } from "@/lib/viva";
+import { diffLine, errorText, isUnsure, outcome, predicted, raiseMark, toResults, type Attempt, type Belief, type Heatmap, type Viva } from "@/lib/viva";
 import { BeliefTestForm } from "./Belief";
+import { Prose } from "./Prose";
 import { CodeSheet } from "./CodeSheet";
 import { Verdict } from "./Verdict";
 import { Waiting } from "./Waiting";
@@ -23,7 +24,7 @@ export function FollowUp({ question, onAnswer, onSkip }: { question: string; onA
       }}
       className="space-y-3"
     >
-      <label htmlFor="follow-up" className="block break-words font-semibold">One follow-up: {question}</label>
+      <label htmlFor="follow-up" className="block break-words font-semibold">One follow-up: <Prose>{question}</Prose></label>
       <textarea
         id="follow-up"
         required
@@ -246,7 +247,10 @@ export function VivaScreen({ viva, embed, onFinish }: Props) {
     onChange: () => setKind(k),
     className: "size-5 shrink-0 accent-ink",
   });
-  const verdictTitle = !attempt?.given ? "Here is what happens" : attempt.correct ? "You predicted it" : "Not what happened";
+  // A small change is also said in words, because one struck-out character is easy to misread.
+  const { removed, added } = diffLine(question.before, question.after);
+  const short = [removed, added].every((s) => s.trim() && s.trim().length <= 12);
+  const verdictTitle = !attempt?.given ? "Here is what happens" : attempt.correct ? "You predicted it" : "Your prediction missed";
 
   return (
     <main className="mx-auto w-full max-w-6xl px-4 pb-10 pt-4 sm:pt-8">
@@ -271,7 +275,6 @@ export function VivaScreen({ viva, embed, onFinish }: Props) {
           change={question}
           heat={heat}
           sweep={attempt && { line: question.line, id: question.id }}
-          compactTags
           className="sticky top-0 z-20 max-h-[38dvh] md:top-6 md:max-h-[calc(100dvh-3rem)]"
         />
 
@@ -282,11 +285,13 @@ export function VivaScreen({ viva, embed, onFinish }: Props) {
             tabIndex={-1}
             className={`scroll-mt-[42dvh] break-words font-display font-bold outline-none md:scroll-mt-6 ${revealed ? "text-base" : "text-xl sm:text-2xl"}`}
           >
-            I changed line {question.line}. What does <code className="font-mono text-[0.9em]">{question.call}</code> return now?
+            I changed line {question.line}{short && <>: <code className="font-mono text-[0.9em]">{removed.trim()}</code> became <code className="font-mono text-[0.9em]">{added.trim()}</code></>}. What does <code className="font-mono text-[0.9em]">{question.call}</code> return now?
           </h1>
-          <p className="mt-2 break-words">
-            The original returns <code className="font-mono font-bold">{question.originalOutput}</code>.
-          </p>
+          {!revealed && (
+            <p className="mt-2 break-words">
+              The original returns <code className="font-mono font-bold">{question.originalOutput}</code>.
+            </p>
+          )}
 
           <p aria-live="polite" className="sr-only">
             {attempt &&
@@ -340,13 +345,14 @@ export function VivaScreen({ viva, embed, onFinish }: Props) {
               </div>
 
               {problem && <p role="alert" className="border-l-4 border-pen pl-3 font-medium">{problem}</p>}
+              {busy && <Waiting>Running it…</Waiting>}
               <div className="flex flex-wrap gap-3">
                 <button type="submit" disabled={busy} className="button-main">Run it and see</button>
                 <button type="button" disabled={busy} onClick={() => mark(true)} className="button-plain">I&apos;m not sure</button>
               </div>
             </form>
           ) : (
-            <section aria-labelledby="verdict" className="mt-5 space-y-4">
+            <section aria-labelledby="verdict" className="mt-3 space-y-4">
               <h2
                 id="verdict"
                 ref={heading}
@@ -355,7 +361,7 @@ export function VivaScreen({ viva, embed, onFinish }: Props) {
               >
                 {verdictTitle}
               </h2>
-              <Verdict key={question.id} attempt={attempt} />
+              <Verdict key={question.id} attempt={attempt} status={heat[question.line]?.status} />
               {embed?.link}
               {attempt.belief?.test && attempt.belief.answer === undefined && !attempt.belief.skipped && !busy && (
                 <BeliefTestForm

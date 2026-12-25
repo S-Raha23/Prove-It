@@ -8,7 +8,8 @@ import { DISCLAIMER, PAGE_DISCLAIMER } from "@/lib/viva";
 import { RunLabel, Source } from "./Belief";
 import { HeadingLink, PageMap } from "./PageMap";
 import { RepoMap } from "./RepoMap";
-import { AnswerReview, CodePicture, EvidenceLink, Prose, SavedNote } from "./RepoReview";
+import { AnswerReview, CodePicture, EvidenceLink, SavedNote } from "./RepoReview";
+import { Prose } from "./Prose";
 import { Path } from "./RepoTrace";
 import { Waiting } from "./Waiting";
 

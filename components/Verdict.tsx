@@ -1,15 +1,46 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useRef } from "react";
 import { BeliefPanel, Source } from "./Belief";
+import { StatusTag } from "./CodeSheet";
+import { Prose } from "./Prose";
 import { Waiting } from "./Waiting";
-import type { Question } from "@/lib/engine";
-import { UNMARKED, outcome, predicted, type Attempt } from "@/lib/viva";
+import type { LineStatus, Question } from "@/lib/engine";
+import { UNMARKED, outcome, predicted, splitOf, type Attempt } from "@/lib/viva";
+
+/** The two runs as one path that forks. Everything in it was recorded while running. */
+function SplitPicture({ question }: { question: Question }) {
+  const split = splitOf(question);
+  if (!split) return <p className="break-words">{question.why.text}</p>;
+  const { step } = split;
+  const lane = (name: string, { line, code }: typeof split.original, result: string, changed: boolean) => (
+    <li className="relative flex min-w-0 items-baseline gap-3 pb-1 pl-9 pt-2">
+      <span aria-hidden="true" className={`absolute left-3 top-0 h-5 w-5 border-b-2 border-l-2 ${changed ? "border-pen" : "border-ink"}`} />
+      <div className="min-w-0 flex-1">
+        <p className={`text-sm font-semibold ${changed ? "text-pen" : ""}`}>{name}{line ? ` goes to line ${line}` : " has"}</p>
+        <p className="break-words font-mono text-sm font-bold">{code}</p>
+      </div>
+      <p className="max-w-[45%] shrink-0 break-words font-mono text-sm"><span aria-hidden="true">→ </span><span className="sr-only">and ends with </span>{result}</p>
+    </li>
+  );
+  return (
+    <section aria-label="Where the two runs split" data-split-picture>
+      <p>
+        {step > 1 && <>{step === 2 ? "Step 1 is" : `Steps 1 to ${step - 1} are`} the same. </>}
+        <strong>They split at step {step}:</strong>
+      </p>
+      <ul className="relative mt-1">
+        {/* The original's branch runs on past the changed one. */}
+        <span aria-hidden="true" className="absolute bottom-10 left-3 top-0 border-l-2 border-ink" />
+        {lane("Changed version", split.changed, outcome(question.answerKind, question.answer), true)}
+        {lane("Original", split.original, question.originalOutput, false)}
+      </ul>
+    </section>
+  );
+}
 
 function TraceTable({ question }: { question: Question }) {
   const { trace, why } = question;
-  // Only mounted after an interaction, so window exists. Closed at first on phones.
-  const [openAtFirst] = useState(() => window.matchMedia("(min-width: 768px)").matches);
   const box = useRef<HTMLDivElement>(null);
   const showSplit = () => {
     const row = box.current?.querySelector<HTMLElement>("[data-split]");
@@ -18,8 +49,8 @@ function TraceTable({ question }: { question: Question }) {
   if (!trace.length) return null;
 
   return (
-    <details open={openAtFirst} onToggle={showSplit} className="border border-rule">
-      <summary className="cursor-pointer px-3 py-2 text-sm font-medium">Steps of the changed version</summary>
+    <details onToggle={showSplit} className="border border-rule">
+      <summary className="cursor-pointer px-3 py-2 text-sm font-medium">Every step of the changed version</summary>
       <div ref={box} tabIndex={0} role="region" aria-label="Step table" className="relative max-h-64 overflow-y-auto border-t border-rule">
         <table className="w-full text-left text-xs">
           <thead className="sticky top-0 z-10 bg-paper">
@@ -70,14 +101,14 @@ function Reasoning({ attempt }: { attempt: Attempt }) {
     <div className="space-y-2 border-l-4 border-ink pl-3">
       <Source of="ai" />
       <p className="font-semibold">Your reasoning: {MARK[reasoning]}</p>
-      <p className="break-words">{feedback}</p>
+      <p className="break-words"><Prose>{feedback}</Prose></p>
       {followUp?.answer && (
         <>
-          <p className="break-words"><span className="font-semibold">Follow-up:</span> {followUp.question}</p>
+          <p className="break-words"><span className="font-semibold">Follow-up:</span> <Prose>{followUp.question}</Prose></p>
           <p className="break-words"><span className="font-semibold">You answered:</span> {followUp.answer}</p>
           {followUp.status === "marking" && <Waiting>Marking your answer…</Waiting>}
           <p className="break-words">
-            {followUp.status === "done" && followUp.feedback}
+            {followUp.status === "done" && <Prose>{followUp.feedback ?? ""}</Prose>}
             {followUp.status === "unmarked" && "Your follow-up wasn't marked this time, so your mark stays the same."}
           </p>
         </>
@@ -87,23 +118,34 @@ function Reasoning({ attempt }: { attempt: Attempt }) {
 }
 
 /** Prediction against reality for one question. Used in the reveal and when reopening a line. */
-export function Verdict({ attempt }: { attempt: Attempt }) {
+export function Verdict({ attempt, status }: { attempt: Attempt; /** The colour its line has just been given. */ status?: LineStatus }) {
   const { question } = attempt;
   return (
     <div className="space-y-4">
-      <Source of="run" />
-      <dl className="grid grid-cols-2 border border-rule">
-        <div className="min-w-0 border-r border-rule p-3">
-          <dt className="text-sm">You predicted</dt>
-          <dd className="break-words font-mono text-lg">{predicted(attempt)}</dd>
+      <dl className="grid grid-cols-[1fr_1fr_1.4fr] items-stretch border-2 border-ink">
+        <div className="min-w-0 p-2.5 sm:p-3">
+          <dt className="text-sm">Original</dt>
+          <dd className="break-words font-mono text-lg">{question.originalOutput}</dd>
         </div>
-        <div className="min-w-0 p-3">
-          <dt className="text-sm">What happened</dt>
-          <dd className="break-words font-mono text-lg font-bold">{outcome(question.answerKind, question.answer)}</dd>
+        <div className="min-w-0 border-l border-ink/30 p-2.5 sm:p-3">
+          <dt className="text-sm">You said</dt>
+          <dd className={`break-words font-mono text-lg ${attempt.given && !attempt.correct ? "line-through decoration-pen decoration-2" : ""}`}>{predicted(attempt)}</dd>
+        </div>
+        <div className="min-w-0 bg-ink p-2.5 text-paper sm:p-3">
+          <dt className="text-sm">Actual result</dt>
+          <dd data-actual className={`break-words font-mono font-bold leading-tight ${outcome(question.answerKind, question.answer).length > 8 ? "text-lg" : "text-4xl"}`}>{outcome(question.answerKind, question.answer)}</dd>
         </div>
       </dl>
+      <div className="flex flex-wrap items-center gap-2">
+        <Source of="run" />
+        {status && status !== "untested" && (
+          <p aria-live="polite" className={`flex items-center gap-1.5 px-2 py-0.5 text-sm bg-${status}`}>
+            Line {question.line} is now <StatusTag status={status} />
+          </p>
+        )}
+      </div>
       {question.trap && <p className="font-semibold">This change was a trap: the output stays the same.</p>}
-      <p className="break-words">{question.why.text}</p>
+      <SplitPicture question={question} />
       <TraceTable question={question} />
       <div aria-live="polite">
         <Reasoning attempt={attempt} />

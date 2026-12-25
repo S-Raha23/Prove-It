@@ -34,6 +34,10 @@ code,
   font-variant-ligatures: none;
 }
 
+::placeholder {
+  color: color-mix(in srgb, var(--color-ink) 68%, transparent);
+}
+
 button:not(:disabled) {
   cursor: pointer;
 }
@@ -81,9 +85,13 @@ button:not(:disabled) {
   text-decoration: line-through 2px var(--color-pen);
   animation: strike 250ms ease-out;
 }
-/* One or two characters: a slash keeps the old operator readable. */
+/* One or two characters: dark ink under a thin, shallow red slash keeps the old operator readable. */
 .pen-slash {
   position: relative;
+  padding-inline: 0.6ch;
+  font-size: 1.2em;
+  font-weight: 700;
+  line-height: 1;
   text-decoration: none;
 }
 .pen-slash::after {
@@ -92,9 +100,9 @@ button:not(:disabled) {
   top: 50%;
   left: 50%;
   width: 1.5em;
-  height: 2px;
+  height: 1.5px;
   background: var(--color-pen);
-  transform: translate(-50%, -50%) rotate(-55deg);
+  transform: translate(-50%, -50%) rotate(-22deg);
   animation: slash 250ms ease-out;
 }
 .pen-write {
@@ -117,7 +125,7 @@ button:not(:disabled) {
 }
 .highlight-sweep {
   transform-origin: left;
-  animation: sweep 500ms ease-out;
+  animation: sweep 450ms 150ms ease-out backwards;
 }
 
 @keyframes strike {

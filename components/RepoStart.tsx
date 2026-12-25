@@ -59,13 +59,13 @@ export function RepoStart({ onMap }: { onMap: (map: RepoMapData) => void }) {
 
   return (
     <>
-      <p className="max-w-prose">Point us at a public repo. We read its most important files, draw how the parts fit together, and ask you up to 5 questions about it.</p>
+      <p className="max-w-prose">Point us at a public repo. We map how its files connect and ask up to 5 questions. AI writes most of them and marks your words. Plain code checks every quote, and running the code settles every prediction.</p>
       <form
         onSubmit={(e) => {
           e.preventDefault();
           if (!status) void scan(url);
         }}
-        className="mt-5 space-y-4"
+        className="mt-4 space-y-3"
       >
         <div>
           <label htmlFor="repo-url" className="font-semibold">GitHub repo link</label>
@@ -92,6 +92,7 @@ export function RepoStart({ onMap }: { onMap: (map: RepoMapData) => void }) {
           <p id="repo-help" className="mt-1 text-sm">Public repos only. Links to a branch work too.</p>
         </div>
 
+        <p className="!mb-2 font-semibold">No repo to hand?</p>
         <button
           type="button"
           disabled={status !== null}

@@ -10,7 +10,7 @@
 One page. No navigation bar, no marketing sections below the fold. The start screen has three tabs: **GitHub repo** (default), **Paste a function** and **Website**. The function viva is steps 1 to 4 below. The other two are described in "Repo viva" and "Website viva".
 
 ### 1. Start: Paste a function
-- Headline, one sentence of explanation, and a code editor with line numbers. A plain textarea with a line gutter is enough.
+- Headline, one sentence on why it matters, one on how it works and what AI does and doesn't decide, and a code editor with line numbers. A plain textarea with a line gutter is enough.
 - The editor opens pre-filled with the first sample. Four sample chips replace its content.
 - If the code has several functions, a select chooses one. Hide the select otherwise.
 - "Example input" field, such as `[4, 9, 7]`. Samples fill it. For pasted code, AI suggests inputs; the student may type their own.
@@ -26,9 +26,9 @@ One page. No navigation bar, no marketing sections below the fold. The start scr
 - Some questions are traps where the output does not change. Never reveal that in advance.
 
 ### 3. Reveal (same screen)
-- Show predicted and actual output side by side, then `why.text`: the exact step where the two runs split. This comes from the recorded runs, not AI.
-- Show a compact step table from `trace` with the split step highlighted. Collapsible on mobile.
-- The line in the code pane takes its heat colour with one short animation. This is the key moment of the product.
+- Show the original, predicted and actual output side by side, the actual one largest. Then the split as a picture: the steps both runs share, and a fork showing where each goes and how it ends. Use `why.text` when there is no fork to draw. This comes from the recorded runs, not AI.
+- A compact step table from `trace`, closed at first, has the split step highlighted.
+- The line in the code pane takes its heat colour with one short animation, and a label beside the result says so in words. This is the key moment of the product.
 - AI marks the reasoning and shows one sentence of feedback. If reasoning < 2, it asks one follow-up. The follow-up can raise the reasoning mark by at most 1. One follow-up only, and it can be skipped.
 - Button: **Next question**, or **See my result**.
 
@@ -103,6 +103,7 @@ Up to 5, for a developer who should know this code: both how it behaves and why 
 
 ### Asking
 - Every question has a picture: all the code it is about, with file names and line numbers, or the map for "What depends on it?". Nothing reveals the answer: the map hides its arrows, and the code doesn't mark the changed line or the quoted ones, until the answer is in.
+- "Run it" comes first if there is one: it needs no other context and shows how the product works. The rest go from overview to detail.
 - "I'm not sure" skips a question. It counts as 0.
 - Written answers follow the rules of `/api/judge`: 0 to 2, an exact quote from the student, one sentence of feedback and one follow-up at most, which can raise the mark by 1.
 - "What depends on it?" is marked by plain code: exact is 2, one wrong tick is 1, anything else 0.

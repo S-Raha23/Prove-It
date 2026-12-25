@@ -438,8 +438,8 @@ export function fallbackRepoReport(components: Component[], answers: RepoAnswer[
   };
 }
 
-/** Overview to detail. */
-const DEPTH: QuestionType[] = ["breaks", "design", "trace", "impact", "why", "change", "run"];
+/** "Run it" first: it is self-contained, and its answer is settled by running code. Then overview to detail. */
+const DEPTH: QuestionType[] = ["run", "breaks", "design", "trace", "impact", "why", "change"];
 export const inOrder = (questions: RepoQuestion[]) => [...questions].sort((a, b) => DEPTH.indexOf(a.type) - DEPTH.indexOf(b.type));
 
 const encodePath = (path: string) => path.split("/").map(encodeURIComponent).join("/");

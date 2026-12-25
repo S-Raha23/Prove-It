@@ -79,6 +79,21 @@ export function errorText(e: unknown): string {
   return e instanceof Error ? e.message : "Something went wrong. Please try again.";
 }
 
+export type Split = { step: number; original: Side; changed: Side };
+type Side = { /** Set when the runs went to different lines. */ line?: number; code: string };
+
+/** The moment the two runs part, for the picture. Null when they never do, or only at the very end. */
+export function splitOf({ why, before, line, mutantSource }: Pick<Question, "why" | "before" | "line" | "mutantSource">): Split | null {
+  if (why.step === null) return null;
+  const [v] = why.vars;
+  if (v) return { step: why.step, original: { code: `${v.name} = ${v.original}` }, changed: { code: `${v.name} = ${v.mutant}` } };
+  const lines = /original goes to line (\d+) but the changed version goes to line (\d+)/.exec(why.text);
+  if (!lines) return null;
+  const rows = mutantSource.split("\n");
+  const side = (n: number, original: boolean): Side => ({ line: n, code: original && n === line ? before : (rows[n - 1] ?? "").trim() });
+  return { step: why.step, original: side(Number(lines[1]), true), changed: side(Number(lines[2]), false) };
+}
+
 /** Splits a one-line change into the shared start, the old and new text, and the shared end. */
 export function diffLine(before: string, after: string) {
   const split = (s: string) => s.match(/\w+|\s+|\/\/=?|[<>=!+\-*/%]=|[^\w\s]/g) ?? [];

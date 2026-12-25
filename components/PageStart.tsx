@@ -28,7 +28,7 @@ export function PageStart({ onMap }: { onMap: (map: PageMapData) => void }) {
 
   return (
     <>
-      <p className="max-w-prose">Point us at an article or a docs page you&apos;ve read. We draw how it is built and ask you up to 5 questions about its ideas.</p>
+      <p className="max-w-prose">Point us at an article or a docs page you&apos;ve read. We ask up to 5 questions about its ideas. AI writes them and marks your answers. Plain code checks that every quote is really on the page.</p>
       <form
         onSubmit={(e) => {
           e.preventDefault();

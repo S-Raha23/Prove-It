@@ -134,7 +134,7 @@ export function PasteStart({ draft, onDraft, python, pythonError, onLoadPython, 
   return (
     <>
       <p className="max-w-prose">
-        We make one tiny change to your Python, you predict what it does, and we run it to find out.
+        We change one line of your Python. You predict what it returns now, and say why. Running the code decides who&apos;s right, never AI. AI only marks your reasons.
       </p>
 
       <form onSubmit={start} className="mt-6 space-y-5">

@@ -11,13 +11,13 @@ export const ICON: Record<LineStatus, string> = {
   untested: "M2.5 6h7",
 };
 
-export function StatusTag({ status, compact = false }: { status: LineStatus; compact?: boolean }) {
+export function StatusTag({ status }: { status: LineStatus }) {
   return (
     <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap font-sans text-xs font-medium">
       <svg viewBox="0 0 12 12" className="size-3" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
         <path d={ICON[status]} strokeLinecap="round" strokeLinejoin="round" />
       </svg>
-      <span className={compact ? "sr-only sm:not-sr-only" : ""}>{STATUS_WORD[status]}</span>
+      <span>{STATUS_WORD[status]}</span>
     </span>
   );
 }
@@ -30,7 +30,7 @@ export function PenChange({ change, plain }: { change: Change; plain: boolean })
     <span key={change.id}>
       {head}
       {removed && (
-        <del className={`${removed.trim().length <= 2 ? "pen-slash" : "pen-strike"} ${plain ? "" : "text-pen"}`}>
+        <del className={removed.trim().length <= 2 ? "pen-slash" : `pen-strike ${plain ? "" : "text-pen"}`}>
           <span className="sr-only">removed: </span>
           {removed}
         </del>
@@ -62,11 +62,10 @@ type Props = {
   sweep?: { line: number; id: number };
   selected?: number | null;
   onSelect?: (line: number) => void;
-  compactTags?: boolean;
   className?: string;
 };
 
-export function CodeSheet({ source, first = 1, label = "Your code", startAt, marked, change, heat = {}, sweep, selected, onSelect, compactTags, className = "" }: Props) {
+export function CodeSheet({ source, first = 1, label = "Your code", startAt, marked, change, heat = {}, sweep, selected, onSelect, className = "" }: Props) {
   const sheet = useRef<HTMLDivElement>(null);
   const changedLine = change?.line;
   const changeId = change?.id;
@@ -112,7 +111,7 @@ export function CodeSheet({ source, first = 1, label = "Your code", startAt, mar
               </span>
               {status && (
                 <span className="relative">
-                  <StatusTag status={status} compact={compactTags} />
+                  <StatusTag status={status} />
                 </span>
               )}
             </>

@@ -1,6 +1,7 @@
 "use client";
 
 import { createContext, use, useState } from "react";
+import { Prose } from "./Prose";
 import { BELIEF_MESSAGE, predicted, type Attempt, type Belief } from "@/lib/viva";
 
 /** In a repo viva the code isn't "yours" in the same sense. */
@@ -42,7 +43,7 @@ export function BeliefPanel({ attempt, belief }: { attempt: Attempt; belief: Bel
       </dl>
       <Source of="ai" />
       <p className="break-words">
-        You seem to think: <span className="font-semibold">{belief.misconception}</span>
+        You seem to think: <span className="font-semibold"><Prose>{belief.misconception}</Prose></span>
       </p>
       <Source of="run" />
       <p className="break-words">
