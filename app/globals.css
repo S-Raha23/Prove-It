@@ -3,9 +3,152 @@
 @theme {
   --color-paper: #fbfaf6;
   --color-ink: #1b1f2a;
+  --color-rule: #dde3ea;
+  --color-pen: #c8321f;
+  --color-proven: #bfe8c2;
+  --color-shaky: #ffe28a;
+  --color-gap: #ffb8a8;
+  --color-untested: #e6e8ec;
+}
+
+@theme inline {
+  --font-display: var(--font-bricolage), system-ui, sans-serif;
+  --font-mono: var(--font-jetbrains), ui-monospace, monospace;
+  --font-pen: var(--font-caveat), cursive;
+}
+
+/* Heat colours are picked by status name at runtime. */
+@source inline("bg-{proven,shaky,gap,untested}");
+
+:root {
+  color-scheme: light;
 }
 
 body {
   background: var(--color-paper);
   color: var(--color-ink);
+}
+
+code,
+.font-mono {
+  font-variant-ligatures: none;
+}
+
+button:not(:disabled) {
+  cursor: pointer;
+}
+
+:focus-visible {
+  outline: 3px solid var(--color-ink);
+  outline-offset: 2px;
+}
+
+/* Headings take focus from code so screen readers follow; they are not controls. The editor's frame shows its own focus. */
+[tabindex="-1"]:focus-visible,
+#code:focus-visible {
+  outline: none;
+}
+
+@layer components {
+  .button-main,
+  .button-plain {
+    min-height: 2.75rem;
+    padding: 0.5rem 1.25rem;
+    border: 1px solid var(--color-ink);
+    border-radius: 3px;
+    font-weight: 600;
+  }
+  .button-main {
+    background: var(--color-ink);
+    color: var(--color-paper);
+  }
+  .button-main:disabled {
+    opacity: 0.7;
+  }
+  .button-plain:hover:not(:disabled) {
+    background: var(--color-rule);
+  }
+}
+
+/* Ruled paper behind the editor: one flat 1px line per 28px row. */
+.ruled {
+  background: repeating-linear-gradient(transparent 0 27px, var(--color-rule) 27px 28px) 0 8px local;
+}
+
+/* The examiner's pen */
+.pen-strike {
+  position: relative;
+  text-decoration: line-through 2px var(--color-pen);
+  animation: strike 250ms ease-out;
+}
+/* One or two characters: a slash keeps the old operator readable. */
+.pen-slash {
+  position: relative;
+  text-decoration: none;
+}
+.pen-slash::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 1.5em;
+  height: 2px;
+  background: var(--color-pen);
+  transform: translate(-50%, -50%) rotate(-55deg);
+  animation: slash 250ms ease-out;
+}
+.pen-write {
+  display: inline-block;
+  margin-inline: 0.35ch;
+  text-indent: 0;
+  white-space: nowrap;
+  font-family: var(--font-pen);
+  font-size: 1.6em;
+  line-height: 1;
+  text-decoration: none;
+  animation: write 350ms 200ms ease-out backwards;
+}
+.pen-write-symbol {
+  margin-block: -0.3em;
+  font-size: 2.3em;
+}
+.pen-write-plain {
+  text-decoration: underline 2px var(--color-pen);
+}
+.highlight-sweep {
+  transform-origin: left;
+  animation: sweep 500ms ease-out;
+}
+
+@keyframes strike {
+  from {
+    text-decoration-color: transparent;
+  }
+}
+@keyframes slash {
+  from {
+    width: 0;
+  }
+}
+@keyframes write {
+  from {
+    clip-path: inset(0 100% 0 0);
+  }
+  to {
+    clip-path: inset(0 0 0 0);
+  }
+}
+@keyframes sweep {
+  from {
+    transform: scaleX(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pen-strike,
+  .pen-slash::after,
+  .pen-write,
+  .highlight-sweep {
+    animation: none;
+  }
 }

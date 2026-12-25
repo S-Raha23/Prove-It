@@ -1,0 +1,114 @@
+// Pure helpers shared by the screens. Nothing here decides whether an answer is right.
+import type { AnswerKind, LineStatus, Question, Reasoning, Result } from "./engine";
+
+export type Viva = {
+  source: string;
+  func: string;
+  questions: Question[];
+  testableLines: number[];
+};
+
+export type Attempt = {
+  question: Question;
+  given: { kind: AnswerKind; text: string } | null; // null = skipped
+  reason: string;
+  correct: boolean;
+  reasoning: Reasoning;
+};
+
+export type Heatmap = Extract<Result<"heatmap">, { ok: true }>;
+
+export const STATUS_WORD: Record<LineStatus, string> = {
+  proven: "Proven",
+  shaky: "Shaky",
+  gap: "Gap",
+  untested: "Not tested",
+};
+
+export const UNMARKED = "Reasoning wasn't marked this time. Your score uses your predictions.";
+export const DISCLAIMER =
+  "This is practice feedback, not proof of who wrote the code. Don't use it alone to grade or accuse anyone.";
+
+export const toResults = (attempts: Attempt[]) =>
+  attempts.map((a) => ({ line: a.question.line, correct: a.correct, reasoning: a.reasoning }));
+
+export const isUnsure = (text: string) => /^i\s*(['’]?m|am) not sure[.!]?$/i.test(text.trim());
+
+export function outcome(kind: AnswerKind, text: string): string {
+  if (kind === "timeout") return "Never finishes";
+  if (kind === "error") return text ? `Raises ${text}` : "Raises an error";
+  return text;
+}
+
+export function predicted(attempt: Attempt): string {
+  return attempt.given ? outcome(attempt.given.kind, attempt.given.text) : "Not sure";
+}
+
+export function errorText(e: unknown): string {
+  return e instanceof Error ? e.message : "Something went wrong. Please try again.";
+}
+
+/** Splits a one-line change into the shared start, the old and new text, and the shared end. */
+export function diffLine(before: string, after: string) {
+  const split = (s: string) => s.match(/\w+|\s+|\/\/=?|[<>=!+\-*/%]=|[^\w\s]/g) ?? [];
+  const a = split(before);
+  const b = split(after);
+  let start = 0;
+  while (start < a.length && start < b.length && a[start] === b[start]) start++;
+  let end = 0;
+  while (end < a.length - start && end < b.length - start && a[a.length - 1 - end] === b[b.length - 1 - end]) end++;
+  return {
+    head: a.slice(0, start).join(""),
+    removed: a.slice(start, a.length - end).join(""),
+    added: b.slice(start, b.length - end).join(""),
+    tail: a.slice(a.length - end).join(""),
+  };
+}
+
+function lineList(lines: number[]): string {
+  const sorted = [...lines].sort((a, b) => a - b);
+  if (sorted.length === 1) return `line ${sorted[0]}`;
+  return `lines ${sorted.slice(0, -1).join(", ")} and ${sorted[sorted.length - 1]}`;
+}
+
+export type Report = { understands: string; gap: string; practise: string };
+
+/** The no-AI report, built only from the recorded results. */
+export function fallbackReport(attempts: Attempt[], heat: Heatmap): Report {
+  const withStatus = (status: LineStatus) =>
+    Object.keys(heat.lines).filter((n) => heat.lines[n].status === status).map(Number);
+  const proven = withStatus("proven");
+  const untested = withStatus("untested");
+  const miss = attempts.find((a) => !a.correct)?.question;
+
+  return {
+    understands: proven.length
+      ? `You correctly predicted what happens when ${lineList(proven)} ${proven.length > 1 ? "change" : "changes"}.`
+      : "None of the tested lines are proven yet.",
+    gap: miss
+      ? `The main gap is line ${miss.line}: you didn't predict what happens when "${miss.before}" becomes "${miss.after}".`
+      : "No gap showed up in the lines tested.",
+    practise: miss
+      ? `Trace ${miss.call} by hand with that change, writing down every variable at each step.`
+      : untested.length
+        ? `Explain ${lineList(untested)} out loud, because this viva didn't test ${untested.length > 1 ? "them" : "it"}.`
+        : "Try a harder function, or explain this one to a friend without looking at it.",
+  };
+}
+
+export function resultText(func: string, attempts: Attempt[], heat: Heatmap, report: Report): string {
+  return [
+    `Prove It: ${func}`,
+    `Understanding: ${heat.score}%`,
+    `${heat.tested} of ${heat.testable} testable lines checked`,
+    "",
+    ...Object.entries(heat.lines).map(([n, { status }]) => `Line ${n}: ${STATUS_WORD[status]}`),
+    "",
+    report.understands,
+    report.gap,
+    report.practise,
+    "",
+    ...(attempts.some((a) => a.reasoning === null) ? [UNMARKED] : []),
+    DISCLAIMER,
+  ].join("\n");
+}

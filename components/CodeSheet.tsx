@@ -1,0 +1,141 @@
+"use client";
+
+import { useEffect, useRef, type CSSProperties } from "react";
+import type { LineStatus } from "@/lib/engine";
+import { STATUS_WORD, diffLine } from "@/lib/viva";
+
+const ICON: Record<LineStatus, string> = {
+  proven: "M2 6.5 5 9.5 10 3",
+  shaky: "M1.5 7c1.5-3 3-3 4.5-1s3 2 4.5-1",
+  gap: "M2.5 2.5l7 7M9.5 2.5l-7 7",
+  untested: "M2.5 6h7",
+};
+
+export function StatusTag({ status, compact = false }: { status: LineStatus; compact?: boolean }) {
+  return (
+    <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap font-sans text-xs font-medium">
+      <svg viewBox="0 0 12 12" className="size-3" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+        <path d={ICON[status]} strokeLinecap="round" strokeLinejoin="round" />
+      </svg>
+      <span className={compact ? "sr-only sm:not-sr-only" : ""}>{STATUS_WORD[status]}</span>
+    </span>
+  );
+}
+
+export type Change = { id: number; line: number; before: string; after: string };
+
+export function PenChange({ change, plain }: { change: Change; plain: boolean }) {
+  const { head, removed, added, tail } = diffLine(change.before, change.after);
+  return (
+    <span key={change.id}>
+      {head}
+      {removed && (
+        <del className={`${removed.trim().length <= 2 ? "pen-slash" : "pen-strike"} ${plain ? "" : "text-pen"}`}>
+          <span className="sr-only">removed: </span>
+          {removed}
+        </del>
+      )}
+      {added && (
+        <ins className={`pen-write ${/\w/.test(added) ? "" : "pen-write-symbol"} ${plain ? "pen-write-plain" : "text-pen"}`}>
+          <span className="sr-only"> added: </span>
+          {added}
+        </ins>
+      )}
+      <span className="sr-only"> end of change </span>
+      {tail}
+    </span>
+  );
+}
+
+type Props = {
+  source: string;
+  change?: Change;
+  heat?: Record<string, { status: LineStatus }>;
+  /** The line that has just been marked, animated once. */
+  sweep?: { line: number; id: number };
+  selected?: number | null;
+  onSelect?: (line: number) => void;
+  compactTags?: boolean;
+  className?: string;
+};
+
+export function CodeSheet({ source, change, heat = {}, sweep, selected, onSelect, compactTags, className = "" }: Props) {
+  const sheet = useRef<HTMLDivElement>(null);
+  const changedLine = change?.line;
+  const changeId = change?.id;
+
+  // Bring the changed line into view inside the sheet without scrolling the page.
+  useEffect(() => {
+    const box = sheet.current;
+    const row = box?.querySelector<HTMLElement>("[data-current]");
+    if (box && row) box.scrollTop = row.offsetTop - box.clientHeight / 2 + row.offsetHeight / 2;
+  }, [changedLine, changeId]);
+
+  return (
+    <div
+      ref={sheet}
+      role="region"
+      aria-label="Your code"
+      tabIndex={0}
+      className={`relative overflow-y-auto border border-rule bg-paper font-mono text-[13px] leading-7 sm:text-sm sm:leading-8 ${className}`}
+    >
+      <ol>
+        {source.replace(/\n+$/, "").split("\n").map((raw, i) => {
+          const n = i + 1;
+          const text = raw.replace(/\t/g, "    ").trimEnd();
+          const indent = text.length - text.trimStart().length;
+          const status = heat[n]?.status;
+          const isCurrent = changedLine === n;
+          const swept = sweep?.line === n;
+          const body = (
+            <>
+              {status && (
+                <span
+                  key={swept ? `sweep-${sweep.id}` : "still"}
+                  aria-hidden="true"
+                  className={`absolute inset-y-0.5 left-0 right-0 bg-${status} ${swept ? "highlight-sweep" : ""}`}
+                />
+              )}
+              <span
+                className="relative min-w-0 flex-1 break-words"
+                style={{ paddingLeft: `${indent + 2}ch`, textIndent: "-2ch" } as CSSProperties}
+              >
+                {change && isCurrent ? <PenChange key={change.id} change={change} plain={Boolean(status)} /> : text.trimStart() || "\u00a0"}
+              </span>
+              {status && (
+                <span className="relative">
+                  <StatusTag status={status} compact={compactTags} />
+                </span>
+              )}
+            </>
+          );
+          const row = "relative flex w-full min-w-0 flex-1 items-baseline gap-2 pl-3 pr-2 text-left";
+          return (
+            <li key={n} data-current={isCurrent || undefined} className="flex border-b border-rule last:border-b-0">
+              <span
+                className={`w-9 shrink-0 select-none border-r border-pen/50 pr-2 text-right ${
+                  isCurrent ? "font-bold text-pen" : "text-ink/65"
+                }`}
+              >
+                <span className="sr-only">Line </span>
+                {n}
+              </span>
+              {onSelect && status && status !== "untested" ? (
+                <button
+                  type="button"
+                  aria-expanded={selected === n}
+                  onClick={() => onSelect(n)}
+                  className={`${row} cursor-pointer hover:underline ${selected === n ? "font-bold" : ""}`}
+                >
+                  {body}
+                </button>
+              ) : (
+                <div className={row}>{body}</div>
+              )}
+            </li>
+          );
+        })}
+      </ol>
+    </div>
+  );
+}
