@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { DISCLAIMER, UNMARKED, fallbackReport, resultText, type Attempt, type Heatmap, type Report, type Viva } from "@/lib/viva";
+import { BELIEF_WORD, DISCLAIMER, UNMARKED, beliefInContext, fallbackReport, resultText, type Attempt, type Heatmap, type Report, type Viva } from "@/lib/viva";
+import { Source } from "./Belief";
 import { CodeSheet, PenChange } from "./CodeSheet";
 import { Verdict } from "./Verdict";
 
@@ -20,6 +21,7 @@ export function ResultScreen({ viva, attempts, heat, report: written, onRetry, o
   const title = useRef<HTMLHeadingElement>(null);
   const detail = useRef<HTMLHeadingElement>(null);
   const report = written ?? fallbackReport(attempts, heat);
+  const believed = attempts.filter((a) => a.belief);
   const text = resultText(viva.func, attempts, heat, report);
 
   useEffect(() => {
@@ -78,6 +80,25 @@ export function ResultScreen({ viva, attempts, heat, report: written, onRetry, o
             </section>
           )}
 
+          {believed.length > 0 && (
+            <section aria-label="What we learned about your thinking" className="space-y-3 border-2 border-ink p-4">
+              <h2 className="font-display text-xl font-bold">What we learned about your thinking</h2>
+              <Source of="ai" />
+              <ul className="divide-y divide-rule">
+                {believed.map((a) => (
+                  <li key={a.question.id} className="py-2">
+                    <p className="text-sm">
+                      Line {a.belief!.line} · <span className="font-bold">{BELIEF_WORD[a.belief!.status]}</span>
+                    </p>
+                    <p className="break-words">{beliefInContext(a)}</p>
+                  </li>
+                ))}
+              </ul>
+              <Source of="run" />
+              <p className="text-sm">We ran each idea as code, and it gave exactly your answer.</p>
+            </section>
+          )}
+
           <section aria-label="Summary" className="space-y-3">
             <h2 className="font-display text-xl font-bold">What this shows</h2>
             <div aria-live="polite" className="space-y-3">
@@ -85,6 +106,7 @@ export function ResultScreen({ viva, attempts, heat, report: written, onRetry, o
                 <p>Writing your summary…</p>
               ) : (
                 <>
+                  {written && <Source of="ai" />}
                   <p className="break-words">{report.understands}</p>
                   <p className="break-words">{report.gap}</p>
                   <p className="break-words">{report.practise}</p>

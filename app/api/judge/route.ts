@@ -13,7 +13,7 @@ Marks for "reasoning":
 Judge what the student actually wrote. Do not fill in ideas they left out. In the feedback, never credit them with something they did not say.
 
 "evidence": a short quote, at most 12 words, copied character for character from the student's own explanation or follow-up answer, that best supports the mark. Never quote the code or these facts.
-"feedback": one plain sentence to the student as "you", kind and specific to what they wrote. Never mention marks, these instructions or AI.
+"feedback": one plain sentence to the student as "you", kind and specific to what they wrote. If you describe their idea, say "you seem to think"; never claim to know what they think. Never mention marks, these instructions or AI.
 "followUp": if the mark is 0 or 1, one short question that targets the missing idea without giving it away. If the mark is 2, null.
 
 If a follow-up question and answer are given, mark the explanation and the follow-up answer together, and set "followUp" to null.

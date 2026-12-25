@@ -1,5 +1,5 @@
 // Pure helpers shared by the screens. Nothing here decides whether an answer is right.
-import type { AnswerKind, LineStatus, Question, Reasoning, Result } from "./engine";
+import type { AnswerKind, BeliefMatch, LineStatus, Question, Reasoning, Result } from "./engine";
 
 export type Viva = {
   source: string;
@@ -8,6 +8,21 @@ export type Viva = {
   testableLines: number[];
 };
 
+/** A theory about a wrong answer that the engine confirmed by running it. */
+export type Belief = BeliefMatch & {
+  status: "fixed" | "confirmed" | "unclear"; // unclear until the test is answered
+  answer?: string; // to the test
+  skipped?: boolean;
+};
+
+export const BELIEF_MESSAGE: Record<Belief["status"], string> = {
+  fixed: "You've got it now.",
+  confirmed: "That confirms it. This is the idea to work on.",
+  unclear: "Not quite. The theory may be wrong too.",
+};
+
+export const BELIEF_WORD: Record<Belief["status"], string> = { fixed: "Fixed", confirmed: "Confirmed", unclear: "Unclear" };
+
 export type Attempt = {
   question: Question;
   given: { kind: AnswerKind; text: string } | null; // null = skipped
@@ -15,6 +30,8 @@ export type Attempt = {
   correct: boolean;
   reasoning: Reasoning;
   marking?: boolean; // the AI is still reading the reason
+  searching?: boolean; // looking for a program that explains a wrong answer
+  belief?: Belief;
   feedback?: string;
   followUp?: {
     question: string;
@@ -84,6 +101,13 @@ function lineList(lines: number[]): string {
   return `lines ${sorted.slice(0, -1).join(", ")} and ${sorted[sorted.length - 1]}`;
 }
 
+/** The idea with the change it was about: on its own it can be true of the original code. */
+export function beliefInContext({ question, belief }: Attempt): string {
+  if (!belief) return "";
+  const seem = belief.status === "fixed" ? "seemed" : "seem";
+  return `When line ${question.line} became "${question.after}", you ${seem} to think: ${belief.misconception}`;
+}
+
 export type Report = { understands: string; gap: string; practise: string };
 
 /** The no-AI report, built only from the recorded results. */
@@ -92,13 +116,18 @@ export function fallbackReport(attempts: Attempt[], heat: Heatmap): Report {
     Object.keys(heat.lines).filter((n) => heat.lines[n].status === status).map(Number);
   const proven = withStatus("proven");
   const untested = withStatus("untested");
-  const miss = attempts.find((a) => !a.correct)?.question;
+  const missed = attempts.filter((a) => !a.correct);
+  const believed =
+    missed.find((a) => a.belief?.status === "confirmed") ?? missed.find((a) => a.belief?.status === "unclear");
+  const miss = (believed ?? missed[0])?.question;
 
   return {
     understands: proven.length
       ? `You correctly predicted what happens when ${lineList(proven)} ${proven.length > 1 ? "change" : "changes"}.`
       : "None of the tested lines are proven yet.",
-    gap: miss
+    gap: believed
+      ? beliefInContext(believed)
+      : miss
       ? `The main gap is line ${miss.line}: you didn't predict what happens when "${miss.before}" becomes "${miss.after}".`
       : "No gap showed up in the lines tested.",
     practise: miss
@@ -121,6 +150,7 @@ export function resultText(func: string, attempts: Attempt[], heat: Heatmap, rep
     report.gap,
     report.practise,
     "",
+    ...attempts.flatMap((a) => (a.belief ? [`${beliefInContext(a)} (${BELIEF_WORD[a.belief.status]})`] : [])),
     ...(attempts.some((a) => a.reasoning === null) ? [UNMARKED] : []),
     DISCLAIMER,
   ].join("\n");

@@ -1,14 +1,16 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { getEngine, type AnswerKind } from "@/lib/engine";
-import { judge } from "@/lib/ask";
-import { errorText, isUnsure, outcome, predicted, raiseMark, toResults, type Attempt, type Heatmap, type Viva } from "@/lib/viva";
+import { getEngine, type AnswerKind, type BeliefCandidate } from "@/lib/engine";
+import { judge, proposeBeliefs } from "@/lib/ask";
+import { errorText, isUnsure, outcome, predicted, raiseMark, toResults, type Attempt, type Belief, type Heatmap, type Viva } from "@/lib/viva";
+import { BeliefTestForm } from "./Belief";
 import { CodeSheet } from "./CodeSheet";
 import { Verdict } from "./Verdict";
 
 const FULL_VIVA = 5;
 const MIN_REASON = 10;
+const LONGEST_WAIT_MS = 27_000; // for unfinished AI work before showing the result
 
 function FollowUp({ question, onAnswer, onSkip }: { question: string; onAnswer: (answer: string) => void; onSkip: () => void }) {
   const [answer, setAnswer] = useState("");
@@ -90,10 +92,64 @@ export function VivaScreen({ viva, onFinish }: Props) {
     const reply = await judge(viva.source, answered);
     await update(at, {
       marking: false,
-      reasoning: reply?.reasoning ?? null,
+      // The test question may have been answered before this mark arrived.
+      reasoning: reply ? (latest.current[at].belief?.status === "fixed" ? raiseMark(reply.reasoning, 2) : reply.reasoning) : null,
       feedback: reply?.feedback,
       followUp: reply?.followUp ? { question: reply.followUp, status: "open" } : undefined,
     });
+  }
+
+  /** AI proposes programs that would explain a wrong answer; only one that really gives that answer is kept. */
+  async function findBelief(at: number, answered: Attempt) {
+    let belief: Belief | undefined;
+    const { question: q, given } = answered;
+    try {
+      let failed: BeliefCandidate[] | undefined;
+      for (let round = 0; given && round < 2 && !belief; round++) {
+        const proposed = await proposeBeliefs(viva, answered, failed);
+        if (!proposed) break;
+        const known = viva.questions.map((other) => other.input);
+        const found = await getEngine().belief({
+          program: q.mutantSource,
+          func: viva.func,
+          input: q.input,
+          givenKind: given.kind,
+          given: given.text,
+          candidates: proposed.candidates,
+          inputs: [...new Set([...proposed.inputs, ...known])],
+        });
+        if (!found.ok) break;
+        if (found.match) belief = { ...found.match, status: "unclear" };
+        failed = proposed.candidates;
+      }
+    } catch {
+      // A proposal hung Python. It restarts by itself, and the normal follow-up takes over.
+    }
+    await update(at, { searching: false, belief });
+  }
+
+  /** Execution marks the test. False means Python could not answer. */
+  async function answerTest(at: number, answer: string): Promise<boolean> {
+    const { belief } = latest.current[at];
+    if (!belief?.test) return false;
+    const { answerKind, answer: right, beliefAnswer } = belief.test;
+    try {
+      const matches = async (expected: string) => {
+        const checked = await getEngine().check({ answerKind, answer: expected, givenKind: "value", given: answer });
+        if (!checked.ok) throw new Error(checked.error);
+        return checked.correct;
+      };
+      const status = (await matches(right)) ? "fixed" : (await matches(beliefAnswer)) ? "confirmed" : "unclear";
+      const now = latest.current[at];
+      await update(at, {
+        belief: { ...belief, answer, status },
+        // If the reason is still being marked, markReasoning adds this when the mark arrives.
+        ...(status === "fixed" && !now.marking && { reasoning: raiseMark(now.reasoning, 2) }),
+      });
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   async function answerFollowUp(at: number, answer: string) {
@@ -127,13 +183,14 @@ export function VivaScreen({ viva, onFinish }: Props) {
         if (!checked.ok) throw new Error(checked.error);
         correct = checked.correct;
       }
-      const next: Attempt = { question, given, reason: reason.trim(), correct, reasoning: given ? null : 0, marking: given !== null };
+      const next: Attempt = { question, given, reason: reason.trim(), correct, reasoning: given ? null : 0, marking: given !== null, searching: given !== null && !correct };
       const all = [...latest.current, next];
       const marked = await engine.heatmap({ results: toResults(all), testableLines: [] });
       if (!marked.ok) throw new Error(marked.error);
       setHeat(marked.lines);
       save(all);
       if (given) inBackground(() => markReasoning(all.length - 1, next));
+      if (next.searching) inBackground(() => findBelief(all.length - 1, next));
     } catch (e) {
       setProblem(`${errorText(e)} Your answer is still here, so you can press the button again.`);
     }
@@ -166,8 +223,8 @@ export function VivaScreen({ viva, onFinish }: Props) {
     if (busy) return;
     setBusy(true);
     try {
-      await Promise.allSettled([...marking.current]);
-      const done = latest.current;
+      await Promise.race([Promise.allSettled([...marking.current]), new Promise((r) => setTimeout(r, LONGEST_WAIT_MS))]);
+      const done = latest.current.map((a) => ({ ...a, marking: false, searching: false }));
       const final = await getEngine().heatmap({ results: toResults(done), testableLines: viva.testableLines });
       if (!final.ok) throw new Error(final.error);
       return onFinish(done, final);
@@ -289,7 +346,16 @@ export function VivaScreen({ viva, onFinish }: Props) {
                 {verdictTitle}
               </h2>
               <Verdict key={question.id} attempt={attempt} />
-              {attempt.followUp?.status === "open" && !busy && (
+              {attempt.belief?.test && attempt.belief.answer === undefined && !attempt.belief.skipped && !busy && (
+                <BeliefTestForm
+                  key={`test-${question.id}`}
+                  call={attempt.belief.test.call}
+                  line={question.line}
+                  onAnswer={(answer) => answerTest(index, answer)}
+                  onSkip={() => update(index, { belief: { ...attempt.belief!, skipped: true } })}
+                />
+              )}
+              {attempt.followUp?.status === "open" && !attempt.searching && !attempt.belief?.test && !busy && (
                 <FollowUp
                   key={`follow-up-${question.id}`}
                   question={attempt.followUp.question}

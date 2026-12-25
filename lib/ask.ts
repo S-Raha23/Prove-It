@@ -1,5 +1,5 @@
 // Browser side of the AI routes. Every failure becomes null, so callers use their fallback.
-import type { FunctionInfo, Question } from "./engine";
+import type { BeliefCandidate, FunctionInfo, Question } from "./engine";
 import { outcome, predicted, type Attempt, type Report } from "./viva";
 
 const WAIT_MS = 26_000; // the server tries two models for up to 12 seconds each
@@ -57,6 +57,20 @@ export function judge(source: string, attempt: Attempt, followUp?: { question: s
   });
 }
 
+export function proposeBeliefs(viva: { source: string; func: string }, attempt: Attempt, failed?: BeliefCandidate[]) {
+  const q = attempt.question;
+  return post<{ candidates: BeliefCandidate[]; inputs: string[] }>("/api/belief", {
+    source: viva.source,
+    program: q.mutantSource,
+    func: viva.func,
+    input: q.input,
+    actual: outcome(q.answerKind, q.answer),
+    prediction: predicted(attempt),
+    reason: attempt.reason,
+    ...(failed && { failed: failed.map(({ line, replacement }) => ({ line, replacement })) }),
+  });
+}
+
 export function writeReport(source: string, attempts: Attempt[]) {
   return post<Report>("/api/report", {
     source,
@@ -70,6 +84,7 @@ export function writeReport(source: string, attempts: Attempt[]) {
       correct: a.correct,
       reasoning: a.reasoning,
       reason: a.reason,
+      ...(a.belief && { belief: { line: a.belief.line, misconception: a.belief.misconception, status: a.belief.status } }),
     })),
   });
 }

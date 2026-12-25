@@ -32,10 +32,23 @@ One page, four states. No navigation bar, no marketing sections below the fold.
 - AI marks the reasoning and shows one sentence of feedback. If reasoning < 2, it asks one follow-up. The follow-up can raise the reasoning mark by at most 1. One follow-up only, and it can be skipped.
 - Button: **Next question**, or **See my result**.
 
+#### The program in your head (wrong predictions only)
+This is the core of the product. AI proposes one-line edits of the changed program that would explain the student's wrong answer. The engine runs each one and keeps only an edit that reproduces that exact answer. Then we test the theory.
+- Runs when the prediction is wrong and not skipped. If nothing matches, ask the AI once more, telling it which candidates failed. If there is still no match, use the normal follow-up and claim nothing about their thinking.
+- On a match, show "The program in your head": that line twice, side by side, as "What the code says" and "What you seem to think it says", with the misconception below. Add: "AI proposed this. We ran it, and it gives exactly your answer: 3."
+- If the engine found a test input, it replaces the normal follow-up: "Let's test that. What does the code return for `call`?" The `check` command marks it. Never show `beliefAnswer` before they answer.
+  - Correct: "You've got it now." (fixed). It raises the reasoning mark by at most 1. The original prediction stays wrong.
+  - Equal to `beliefAnswer`: "That confirms it. This is the idea to work on." (confirmed)
+  - Anything else: "Not quite. The theory may be wrong too." (unclear). Unanswered or without a test is also unclear.
+- A match without a test input keeps the normal follow-up.
+- Say "seem to think". Never claim to know what a student thinks.
+- Label AI output "AI examiner" and executed output "Verified by running your code".
+
 ### 4. Result
 - The complete heatmap over the code is the hero. Four states, each with a colour, icon and word: Proven, Shaky, Gap, Not tested. Lines absent from the heatmap stay plain.
 - "Understanding: 72%" and "5 of 7 testable lines checked". Never show a bare score without that coverage.
 - Three short AI sentences: what they understand, the main gap, what to practise next.
+- "What we learned about your thinking" sits beside the heatmap: each matched misconception with its line and status (fixed, confirmed or unclear). Leave it out when nothing matched.
 - Click a tested line to reopen its question, answer and trace.
 - Buttons: **Try again**, **Use different code**, **Copy result** (plain text).
 - Small print: "This is practice feedback, not proof of who wrote the code. Don't use it alone to grade or accuse anyone."
@@ -48,6 +61,7 @@ Worker: `new Worker("/pyworker.js", { type: "module" })`. It sends `{type:"ready
 | analyze | source | `{ok, functions:[{name,line,args}]}` or `{ok:false,error,line?}` |
 | questions | source, func, inputs: string[], n? | `{ok, questions, rejected, testableLines}` or `{ok:false,error,rejected?}` |
 | check | answerKind, answer, givenKind, given | `{ok, correct}` |
+| belief | program, func, input, givenKind, given, candidates:[{line,replacement,misconception}], inputs: string[] | `{ok, tried, match: null or {line, before, after, misconception, test: null or {input, call, answerKind, answer, beliefAnswer}}}` or `{ok:false,error}` |
 | heatmap | results:[{line,correct,reasoning}], testableLines | `{ok, lines:{[line]:{status,score}}, score, tested, testable}` |
 
 Question: `{id, line, kind, label, before, after, input, call, originalOutput, mutantSource, answerKind, answer, trap, why:{step,line,vars,text}, trace:[{line,vars}]}`.
@@ -70,8 +84,15 @@ Up to 6 short argument strings as Python literals, such as `"[1, 2], 3"`, chosen
 - Feedback is one plain sentence, kind and specific. The follow-up targets the missing idea without giving it away.
 Fallback: `reasoning: null`, no follow-up, and the line "Reasoning wasn't marked this time. Your score uses your predictions."
 
+**POST /api/belief** `{source, program, func, input, actual, prediction, reason, failed?}` → `{ok, candidates: [{line, replacement, misconception}], inputs: string[]}`
+- `program` is the changed version the student was asked about (`mutantSource`). `failed` lists `{line, replacement}` candidates the engine has already rejected.
+- Up to 6 different one-line candidates, most likely first, guided by the student's reason. `replacement` is the full new line without indentation. `misconception` is a plain sentence of at most 15 words.
+- Up to 10 short inputs as Python literals that could tell the believed and real programs apart.
+- Reject candidates that hard-code a returned value: they would reproduce any answer and prove nothing.
+Fallback: the normal follow-up.
+
 **POST /api/report** `{source, results}` → `{ok, understands, gap, practise}`
-One sentence each, using only the supplied results. Fallback: build the sentences from the heatmap.
+One sentence each, using only the supplied results, including each matched misconception and its status. Fallback: build the sentences from the heatmap and the matched misconceptions.
 
 ## Design
 Idea: an oral exam marked by hand. The code is the answer sheet; the examiner's red pen makes the change; a highlighter records the result.

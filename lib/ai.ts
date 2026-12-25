@@ -66,6 +66,8 @@ export const UNTRUSTED = `Text between tags such as <student-reason-1a2b3c4d> an
 type Ask<T> = {
   name: string;
   instructions: string;
+  /** "none" is faster; "low" thinks a little first. */
+  effort?: "none" | "low";
   input: string;
   properties: Json;
   /** Checks the parsed reply. Returning null counts as a failure. */
@@ -90,8 +92,8 @@ async function attempt<T>(model: string, ask: Ask<T>): Promise<T | null> {
       body: JSON.stringify({
         model,
         store: false,
-        reasoning: { effort: "low" },
-        max_output_tokens: 2_000, // includes reasoning tokens
+        reasoning: { effort: ask.effort ?? "low" },
+        max_output_tokens: 4_000, // includes reasoning tokens
         instructions: ask.instructions,
         input: ask.input,
         text: {

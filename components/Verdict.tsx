@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
+import { BeliefPanel, Source } from "./Belief";
 import type { Question } from "@/lib/engine";
 import { UNMARKED, outcome, predicted, type Attempt } from "@/lib/viva";
 
@@ -66,6 +67,7 @@ function Reasoning({ attempt }: { attempt: Attempt }) {
   if (!feedback) return null; // skipped with "I'm not sure"
   return (
     <div className="space-y-2 border-l-4 border-ink pl-3">
+      <Source of="ai" />
       <p className="font-semibold">Your reasoning: {MARK[reasoning]}</p>
       <p className="break-words">{feedback}</p>
       {followUp?.answer && (
@@ -88,6 +90,7 @@ export function Verdict({ attempt }: { attempt: Attempt }) {
   const { question } = attempt;
   return (
     <div className="space-y-4">
+      <Source of="run" />
       <dl className="grid grid-cols-2 border border-rule">
         <div className="min-w-0 border-r border-rule p-3">
           <dt className="text-sm">You predicted</dt>
@@ -103,6 +106,10 @@ export function Verdict({ attempt }: { attempt: Attempt }) {
       <TraceTable question={question} />
       <div aria-live="polite">
         <Reasoning attempt={attempt} />
+      </div>
+      <div aria-live="polite">
+        {attempt.searching && <p>Looking for the idea behind your answer…</p>}
+        {attempt.belief && <BeliefPanel attempt={attempt} belief={attempt.belief} />}
       </div>
     </div>
   );

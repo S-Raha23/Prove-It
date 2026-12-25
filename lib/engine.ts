@@ -36,6 +36,10 @@ export type Question = {
 
 export type LineResult = { line: number; correct: boolean; reasoning: Reasoning };
 
+export type BeliefCandidate = { line: number; replacement: string; misconception: string };
+export type BeliefTest = { input: string; call: string; answerKind: AnswerKind; answer: string; beliefAnswer: string };
+export type BeliefMatch = { line: number; before: string; after: string; misconception: string; test: BeliefTest | null };
+
 type Failure = { ok: false; error: string };
 
 type Commands = {
@@ -52,6 +56,18 @@ type Commands = {
   check: {
     payload: { answerKind: AnswerKind; answer: string; givenKind: AnswerKind; given: string };
     result: { ok: true; correct: boolean } | Failure;
+  };
+  belief: {
+    payload: {
+      program: string;
+      func: string;
+      input: string;
+      givenKind: AnswerKind;
+      given: string;
+      candidates: BeliefCandidate[];
+      inputs: string[];
+    };
+    result: { ok: true; tried: number; match: BeliefMatch | null } | Failure;
   };
   heatmap: {
     payload: { results: LineResult[]; testableLines: number[] };
@@ -112,6 +128,9 @@ export class Engine {
   }
   check(payload: Payload<"check">) {
     return this.request("check", payload);
+  }
+  belief(payload: Payload<"belief">) {
+    return this.request("belief", payload);
   }
   heatmap(payload: Payload<"heatmap">) {
     return this.request("heatmap", payload);
