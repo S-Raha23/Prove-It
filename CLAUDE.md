@@ -1,0 +1,23 @@
+# Prove It
+
+A web app that checks whether a student understands Python code they submitted. It makes a tiny change to the code, asks what the changed version returns, runs it for the true answer, and paints a heatmap of understanding. Hackathon build: the deadline is tonight, so a small, finished product beats a large, unfinished one.
+
+Read SPEC.md before you write code. It decides scope, screens, API shapes and design.
+
+## Rules
+- Work only on the stage I ask for. Finish it, verify it, commit it, then stop.
+- `public/py/engine.py`, `public/pyworker.js`, `public/samples.json` and `tests/test_engine.py` are finished and tested. Do not rewrite them. If you find a real bug, show me a failing case first, fix it minimally and rerun the tests.
+- Execution decides whether a prediction is right. An LLM must never decide or override that.
+- The whole flow must work with no API key. AI failures degrade quietly to the fallbacks in SPEC.md.
+- No login, database, analytics, extra languages or features outside SPEC.md. Suggest them; do not build them.
+- API keys live only in server routes and `.env.local`. Never print, log or commit them.
+- Never invent user numbers, test results, quotes or accuracy figures in the UI, README or submission.
+- Render student code and AI text as text. Never use `dangerouslySetInnerHTML` on either.
+
+## Stack
+Next.js App Router, TypeScript strict, Tailwind, Pyodide 314.0.8 in a Web Worker, plain `fetch` to an OpenAI-compatible endpoint, Vercel. Avoid other dependencies unless they save real time.
+
+## Verify before saying a stage is done
+1. `npm run build` passes.
+2. `python -m unittest tests/test_engine.py` passes (use `python3` or `py` if needed).
+3. Run the app and try the actual flow. Say plainly what you could not check.

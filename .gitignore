@@ -1,0 +1,14 @@
+node_modules/
+.next/
+.env*
+!.env.example
+.vercel
+public/pyodide/
+__pycache__/
+*.pyc
+.DS_Store
+next-env.d.ts
+*.tsbuildinfo
+out/
+*.pem
+npm-debug.log*

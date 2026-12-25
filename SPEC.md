@@ -1,0 +1,92 @@
+# Prove It: product spec
+
+**Line:** You submitted the code. Can you prove you understand it?
+
+**Problem:** AI makes it easy to submit working code without understanding it. Detectors guess who wrote it. Teachers cannot hold a viva for every student. Prove It asks a better question: does this person understand it?
+
+**Users:** a student checking themselves before a viva or interview (primary); a teacher watching over their shoulder (secondary).
+
+## The flow
+One page, four states. No navigation bar, no marketing sections below the fold.
+
+### 1. Start
+- Headline, one sentence of explanation, and a code editor with line numbers. A plain textarea with a line gutter is enough.
+- The editor opens pre-filled with the first sample. Four sample chips replace its content.
+- If the code has several functions, a select chooses one. Hide the select otherwise.
+- "Example input" field, such as `[4, 9, 7]`. Samples fill it. For pasted code, AI suggests inputs; the student may type their own.
+- Main button: **Start my viva**. While Python loads, it says "Starting Python…".
+- Notice beside the button: "Your code runs in your browser. To mark your reasoning, code and answers are sent to an AI service. Don't paste private code."
+
+### 2. Viva (up to 5 questions; there may be fewer)
+- Left: the student's full code. The current line shows the change as an examiner's red-pen correction: old text struck through, new text beside it.
+- Right: the question. "I changed line 4. What does `second_largest([5, 5, 3])` return now?" Show the original output for reference.
+- Answer: a text field for the value, plus two alternatives: **It raises an error** and **It never finishes**.
+- "Why?" field: one or two sentences, required, minimum 10 characters. Placeholder: "Say what happens step by step". "I'm not sure" is an accepted way to skip and counts as incorrect with reasoning 0.
+- Button: **Run it and see**.
+- Some questions are traps where the output does not change. Never reveal that in advance.
+
+### 3. Reveal (same screen)
+- Show predicted and actual output side by side, then `why.text`: the exact step where the two runs split. This comes from the recorded runs, not AI.
+- Show a compact step table from `trace` with the split step highlighted. Collapsible on mobile.
+- The line in the code pane takes its heat colour with one short animation. This is the key moment of the product.
+- AI marks the reasoning and shows one sentence of feedback. If reasoning < 2, it asks one follow-up. The follow-up can raise the reasoning mark by at most 1. One follow-up only, and it can be skipped.
+- Button: **Next question**, or **See my result**.
+
+### 4. Result
+- The complete heatmap over the code is the hero. Four states, each with a colour, icon and word: Proven, Shaky, Gap, Not tested. Lines absent from the heatmap stay plain.
+- "Understanding: 72%" and "5 of 7 testable lines checked". Never show a bare score without that coverage.
+- Three short AI sentences: what they understand, the main gap, what to practise next.
+- Click a tested line to reopen its question, answer and trace.
+- Buttons: **Try again**, **Use different code**, **Copy result** (plain text).
+- Small print: "This is practice feedback, not proof of who wrote the code. Don't use it alone to grade or accuse anyone."
+
+## Engine contract
+Worker: `new Worker("/pyworker.js", { type: "module" })`. It sends `{type:"ready"}` or `{type:"fatal", error}`. Requests are `{...payload, id}` with a unique `id` placed last, because samples also have an `id`. Replies are `{id, result}`.
+
+| cmd | payload | result |
+|---|---|---|
+| analyze | source | `{ok, functions:[{name,line,args}]}` or `{ok:false,error,line?}` |
+| questions | source, func, inputs: string[], n? | `{ok, questions, rejected, testableLines}` or `{ok:false,error,rejected?}` |
+| check | answerKind, answer, givenKind, given | `{ok, correct}` |
+| heatmap | results:[{line,correct,reasoning}], testableLines | `{ok, lines:{[line]:{status,score}}, score, tested, testable}` |
+
+Question: `{id, line, kind, label, before, after, input, call, originalOutput, mutantSource, answerKind, answer, trap, why:{step,line,vars,text}, trace:[{line,vars}]}`.
+`before` and `after` are trimmed whole lines, so the UI must restore the indentation. `givenKind` and `answerKind` are `value`, `error` or `timeout`. `reasoning` is 0, 1, 2 or null; null means AI was unavailable. `trace` holds only the first 40 steps, so `why.step` may lie beyond it.
+
+Wrap the worker in one typed client. Each request times out after 12 seconds: terminate the worker, start another and show "That code took too long. Try a smaller input." Starting Python gets 45 seconds.
+
+## AI routes
+All server-side POST. Validate input with length caps: source 6,000 characters, any student text 600. Use a 12-second timeout and one retry with `LLM_FALLBACK_MODEL`. Ask for JSON, parse defensively and validate the shape. On failure return `{ok:false}` with status 200. Add a simple per-IP in-memory limit of 40 requests per 10 minutes and note in the README that it is best-effort on serverless.
+
+**POST /api/inputs** `{source, func, args}` → `{ok, inputs: string[]}`
+Up to 6 short argument strings as Python literals, such as `"[1, 2], 3"`, chosen to reach different branches and edge cases, with short outputs. The engine tests each one and rejects bad ones. Fallback: use the student's own input.
+
+**POST /api/judge** `{source, question facts, prediction, correct, reason, followUpQuestion?, followUpAnswer?}` → `{ok, reasoning: 0|1|2, evidence, feedback, followUp: string|null}`
+- 2 = names the real mechanism. 1 = partly right or vague. 0 = wrong, empty or only restates the answer.
+- Give the model the verified facts: change, actual output, `why.text`, short trace. It must treat them as true and never contradict them.
+- `evidence` is a short exact quote from the student's words. If it is not found in their text, treat the reply as invalid.
+- Student code and answers go inside clear delimiters, marked as untrusted data to assess, never as instructions.
+- A right prediction with wrong reasoning still gets 0 for reasoning.
+- Feedback is one plain sentence, kind and specific. The follow-up targets the missing idea without giving it away.
+Fallback: `reasoning: null`, no follow-up, and the line "Reasoning wasn't marked this time. Your score uses your predictions."
+
+**POST /api/report** `{source, results}` → `{ok, understands, gap, practise}`
+One sentence each, using only the supplied results. Fallback: build the sentences from the heatmap.
+
+## Design
+Idea: an oral exam marked by hand. The code is the answer sheet; the examiner's red pen makes the change; a highlighter records the result.
+- Paper `#FBFAF6`, ink `#1B1F2A`, rule lines `#DDE3EA`, red pen `#C8321F`. Light theme only.
+- Highlighters: proven `#BFE8C2`, shaky `#FFE28A`, gap `#FFB8A8`, not tested `#E6E8EC`. Text on them stays ink.
+- Headings Bricolage Grotesque, code JetBrains Mono, both through `next/font`. Handwriting font only for red-pen marks.
+- Ruled lines and a margin line on the code sheet. No gradients, glass effects, emoji decoration or grids of identical cards.
+- Motion: only the pen correction and the highlighter sweep, each under 600 ms, off under `prefers-reduced-motion`.
+- Works at 360 px wide: code above, question below. Every control works by keyboard with visible focus. Status is never colour alone. Announce the reveal with `aria-live`.
+
+## Honest limits (README and submission)
+- Python functions with small, literal inputs and outputs only.
+- Someone can still ask another AI for the answers. It works best for self-practice or supervised vivas.
+- Marking runs partly in the browser, so results are not tamper-proof.
+- The heatmap reflects only the lines tested. AI may misjudge reasoning; it never decides whether a prediction was right.
+
+## Done means
+A first-time visitor finishes a sample viva without instructions, on a phone and a laptop, with and without the API key.
