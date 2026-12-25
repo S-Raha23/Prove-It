@@ -1,13 +1,14 @@
 "use client";
 
 import type { ReactNode } from "react";
-import type { RepoMapData } from "@/lib/prepare";
-import { answerText, codesOf, githubLink, isWritten, markText, score, seemsFromPicks, statusOf, type Evidence, type RepoAnswer, type RepoQuestion } from "@/lib/questions";
+import { NO_REFERENCE, pageLink } from "@/lib/page";
+import type { RepoMapData, VivaMap } from "@/lib/prepare";
+import { answerText, codesOf, githubLink, isAboutPage, isWritten, markText, score, seemsFromPicks, statusOf, type Evidence, type RepoAnswer, type RepoQuestion } from "@/lib/questions";
 import { Source } from "./Belief";
 import { CodeSheet, StatusTag } from "./CodeSheet";
 import { Verdict } from "./Verdict";
 
-export function SavedNote({ map }: { map: RepoMapData }) {
+export function SavedNote({ map }: { map: VivaMap }) {
   if (!map.saved) return null;
   return (
     <p className="mt-2 text-sm">
@@ -23,6 +24,16 @@ export function GitHubLink({ map, at }: { map: RepoMapData; at: Pick<Evidence, "
   return (
     <a href={githubLink(map.scan.name, map.scan.commit, at)} target="_blank" rel="noreferrer" className="text-sm underline [overflow-wrap:anywhere]">
       {at.file}, {lineWords(at)} on GitHub
+    </a>
+  );
+}
+
+/** Where the evidence is: exact lines on GitHub, or the quoted words on the web page. */
+export function EvidenceLink({ map, at }: { map: VivaMap; at: Evidence }) {
+  if (!("page" in map)) return <GitHubLink map={map} at={at} />;
+  return (
+    <a href={pageLink(map.page, at.file, at.quote)} target="_blank" rel="noreferrer" className="text-sm underline [overflow-wrap:anywhere]">
+      “{at.quote}” on the page
     </a>
   );
 }
@@ -82,18 +93,19 @@ function idea(a: RepoAnswer): string | null {
   return a.seems ?? null;
 }
 
-function Comparison({ map, answer: a }: { map: RepoMapData; answer: RepoAnswer }) {
+function Comparison({ map, answer: a }: { map: VivaMap; answer: RepoAnswer }) {
   const { question: q } = a;
   const thought = idea(a);
-  const isAi = q.type !== "breaks";
+  const isAi = q.type !== "breaks" && !(isAboutPage(q) && q.answer === NO_REFERENCE);
+  const onPage = isAboutPage(q);
   return (
-    <section aria-label="The code and your answer" className="grid divide-y divide-ink border-2 border-ink sm:grid-cols-2 sm:divide-x sm:divide-y-0">
-      <Column title="What the code does">
+    <section aria-label={onPage ? "The page and your answer" : "The code and your answer"} className="grid divide-y divide-ink border-2 border-ink sm:grid-cols-2 sm:divide-x sm:divide-y-0">
+      <Column title={onPage ? "What the page says" : "What the code does"}>
         {isAi && <Source of="ai" />}
         <p className={plain}><Prose>{q.answer}</Prose></p>
-        {q.evidence.slice(0, 3).map((e) => <p key={`${e.file}:${e.start}`}><GitHubLink map={map} at={e} /></p>)}
+        {q.evidence.slice(0, 3).map((e) => <p key={`${e.file}:${e.start}:${e.quote}`}><EvidenceLink map={map} at={e} /></p>)}
       </Column>
-      <Column title="What you seem to think it does">
+      <Column title={onPage ? "What you seem to think" : "What you seem to think it does"}>
         {isWritten(q) && thought && <Source of="ai" />}
         <p className={plain}>{thought ? <Prose>{thought}</Prose> : (a.skipped ? "You said you weren't sure, so there's nothing to compare yet." : "Your answer didn't show a clear idea of this yet.")}</p>
       </Column>
@@ -109,12 +121,12 @@ function Decision({ answer: a }: { answer: RepoAnswer }) {
   if (s === null)
     return (
       <p className="border-l-4 border-ink pl-3">
-        AI couldn&apos;t mark this answer just now, so it doesn&apos;t count. Compare it with what the code does.
+        AI couldn&apos;t mark this answer just now, so it doesn&apos;t count. Compare it with {isAboutPage(a.question) ? "the page" : "what the code does"}.
       </p>
     );
   return (
     <div className="space-y-2">
-      {!(a.skipped && isWritten(a.question)) && <Source of={type === "breaks" ? "graph" : type === "run" ? "run" : "lines"} />}
+      {!(a.skipped && isWritten(a.question)) && <Source of={type === "breaks" ? "graph" : type === "run" ? "run" : isAboutPage(a.question) ? "page" : "lines"} />}
       <p className="flex flex-wrap items-center gap-2">
         <span className={`px-2 py-0.5 bg-${statusOf(s)}`}><StatusTag status={statusOf(s)} /></span>
         <span className="font-semibold">{words}</span>
@@ -124,14 +136,14 @@ function Decision({ answer: a }: { answer: RepoAnswer }) {
 }
 
 /** Everything shown once a question is settled. Used after answering and on the result page. */
-export function AnswerReview({ map, answer: a, showAnswer = false }: { map: RepoMapData; answer: RepoAnswer; showAnswer?: boolean }) {
+export function AnswerReview({ map, answer: a, showAnswer = false }: { map: VivaMap; answer: RepoAnswer; showAnswer?: boolean }) {
   const { question: q } = a;
   if (q.type === "run" && a.attempt)
     return (
       <div className="space-y-4">
         {showAnswer && a.attempt.reason && <p className={plain}><span className="font-semibold">You wrote:</span> {a.attempt.reason}</p>}
         <Verdict attempt={a.attempt} />
-        <GitHubLink map={map} at={q.evidence[0]} />
+        <EvidenceLink map={map} at={q.evidence[0]} />
       </div>
     );
   const weak = a.mark !== 2;
@@ -163,7 +175,7 @@ export function AnswerReview({ map, answer: a, showAnswer = false }: { map: Repo
                 {o.affected && (
                   <p className="break-all font-mono text-xs">{o.chain.join(" imports ")}</p>
                 )}
-                {first && <GitHubLink map={map} at={first} />}
+                {first && <EvidenceLink map={map} at={first} />}
               </li>
             );
           })}
@@ -179,7 +191,7 @@ export function AnswerReview({ map, answer: a, showAnswer = false }: { map: Repo
           ))}
         </dl>
       )}
-      {!weak && q.type !== "breaks" && q.evidence.map((e) => <p key={`${e.file}:${e.start}`}><GitHubLink map={map} at={e} /></p>)}
+      {!weak && q.type !== "breaks" && q.evidence.map((e) => <p key={`${e.file}:${e.start}:${e.quote}`}><EvidenceLink map={map} at={e} /></p>)}
     </div>
   );
 }

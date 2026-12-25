@@ -7,10 +7,10 @@ import { BELIEF_MESSAGE, predicted, type Attempt, type Belief } from "@/lib/viva
 export const RunLabel = createContext("Verified by running your code");
 
 /** Says where a statement comes from: a model's opinion, a real run, or the import graph. */
-export function Source({ of }: { of: "ai" | "run" | "graph" | "lines" }) {
+export function Source({ of }: { of: "ai" | "run" | "graph" | "lines" | "page" }) {
   const run = use(RunLabel);
-  const text = { ai: "AI examiner", lines: "Marked by AI against these lines", graph: "Verified from the import graph", run }[of];
-  const isAi = of === "ai" || of === "lines";
+  const text = { ai: "AI examiner", lines: "Marked by AI against these lines", page: "Marked by AI against this page", graph: "Verified from the import graph", run }[of];
+  const isAi = of === "ai" || of === "lines" || of === "page";
   return (
     <p className={`w-fit border px-2 py-0.5 text-xs font-semibold ${isAi ? "border-dashed border-ink" : "border-ink bg-ink text-paper"}`}>
       {text}

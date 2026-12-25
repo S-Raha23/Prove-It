@@ -2,7 +2,8 @@
 import type { BeliefCandidate, FunctionInfo, Question } from "./engine";
 import type { Call } from "./flow";
 import type { Component, MapRequest } from "./repo";
-import { TYPE_NAME, answerText, markText, codesOf, nameOf, type Code, type Evidence, type RepoAnswer, type RepoQuestion, type RepoReport, type WrittenQuestion, type WrittenType } from "./questions";
+import type { PageDraft, WebPage } from "./page";
+import { isAboutPage, TYPE_NAME, answerText, markText, codesOf, nameOf, type Code, type Evidence, type RepoAnswer, type RepoQuestion, type RepoReport, type WrittenQuestion, type WrittenType } from "./questions";
 import { outcome, predicted, type Attempt, type Report } from "./viva";
 
 const WAIT_MS = 22_000; // the server allows 8 seconds for the main model and 12 for the fallback
@@ -130,12 +131,32 @@ export function judgeWritten(q: WrittenQuestion, reason: string, followUp?: { qu
   return post<Judgement & { seems: string | null }>("/api/repo-judge", {
     type: q.type,
     question: q.question,
-    code: codesOf(q).map((c) => `${c.file}\n${c.lines.map((l, i) => `${c.start + i}| ${l}`).join("\n")}`).join("\n\n"),
+    code: isAboutPage(q) ? q.passage : codesOf(q).map((c) => `${c.file}\n${c.lines.map((l, i) => `${c.start + i}| ${l}`).join("\n")}`).join("\n\n"),
     ...(q.type === "change" && { changed: q.edit }),
     reference: q.answer,
     reason,
     ...(followUp && { followUpQuestion: followUp.question, followUpAnswer: followUp.answer }),
   });
+}
+
+// ---------- the website viva ----------
+
+const NO_ANSWER = "We couldn't read that page just now. Wait a moment and try again.";
+
+/** The page, or a message saying why it can't be read. */
+export async function readWebPage(url: string, signal: AbortSignal): Promise<{ page: WebPage } | { error: string }> {
+  try {
+    const response = await fetch("/api/page", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ url }), signal: AbortSignal.any([signal, AbortSignal.timeout(14_000)]) });
+    const reply = (await response.json()) as { ok: boolean; page?: WebPage; error?: string };
+    return reply.ok && reply.page ? { page: reply.page } : { error: reply.error ?? NO_ANSWER };
+  } catch {
+    return { error: NO_ANSWER };
+  }
+}
+
+export async function writePageQuestions(page: WebPage, ask: string[], want: number): Promise<PageDraft[]> {
+  const sections = page.headings.map(({ id, title, text }) => ({ id, title, text }));
+  return (await post<{ questions: PageDraft[] }>("/api/page-questions", { title: page.title, sections, ask, want }, QUESTIONS_WAIT_MS))?.questions ?? [];
 }
 
 /** AI's pick of the next question, as an index into `remaining`. */

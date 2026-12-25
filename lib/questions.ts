@@ -1,6 +1,7 @@
 // The repo viva in plain code: cutting excerpts, checking evidence, questions from the
 // import graph, and marks. No AI and no browser here, so Node can test it.
 import type { LineStatus } from "./engine";
+import { PAGE_TYPES, type PageType } from "./page.ts";
 import { importTargets, isSide, type Component, type Edge, type Outline } from "./repo.ts";
 import type { Attempt, Viva } from "./viva";
 
@@ -18,13 +19,16 @@ export type RepoQuestion = Base &
     | { type: "design" | "trace" | "impact" | "why"; codes: Code[] }
     | { type: "change"; code: Code; edit: Edit }
     | { type: "run"; code: Code; viva: Viva }
+    /** About a web page. `file` in its evidence is a heading's id. The passage is for marking and is never shown. */
+    | { type: PageType; passage: string }
   );
 export type QuestionType = RepoQuestion["type"];
 /** Answered in words and marked by AI. */
-export type WrittenQuestion = Extract<RepoQuestion, { type: "design" | "trace" | "impact" | "why" | "change" }>;
+export type WrittenQuestion = Extract<RepoQuestion, { type: WrittenType | PageType }>;
 export const WRITTEN = ["design", "trace", "impact", "why", "change"] as const;
 export type WrittenType = (typeof WRITTEN)[number];
-export const isWritten = (q: RepoQuestion): q is WrittenQuestion => (WRITTEN as readonly string[]).includes(q.type);
+export const isWritten = (q: RepoQuestion): q is WrittenQuestion => (WRITTEN as readonly string[]).includes(q.type) || isAboutPage(q);
+export const isAboutPage = (q: RepoQuestion): q is Extract<RepoQuestion, { type: PageType }> => (PAGE_TYPES as readonly string[]).includes(q.type);
 /** All the code a question is about, as it really is. */
 export const codesOf = (q: RepoQuestion): Code[] => ("codes" in q ? q.codes : "code" in q ? [q.code] : []);
 
@@ -36,6 +40,9 @@ export const TYPE_NAME: Record<QuestionType, string> = {
   change: "Spot the change",
   breaks: "What depends on it?",
   run: "Run it",
+  idea: "Main idea",
+  reason: "Reason",
+  consequence: "Consequence",
 };
 export const MAX_QUESTIONS = 5;
 export const MAX_EXCERPT = 60;
@@ -427,7 +434,7 @@ export function fallbackRepoReport(components: Component[], answers: RepoAnswer[
   const idea = weak.find((a) => a.seems)?.seems;
   return {
     understands: named("proven").length ? `You showed you understand ${list(named("proven"))}.` : NOTHING_PROVEN,
-    misunderstands: idea ?? (weak.length ? `The answers were weakest on ${list([...new Set([...named("gap"), ...named("shaky")])]) || "the code itself"}.` : "No misunderstanding showed up in these questions."),
+    misunderstands: idea ?? (weak.length ? `The answers were weakest on ${list([...new Set([...named("gap"), ...named("shaky")])]) || "the main points"}.` : "No misunderstanding showed up in these questions."),
   };
 }
 

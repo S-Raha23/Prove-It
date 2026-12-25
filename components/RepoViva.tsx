@@ -2,19 +2,20 @@
 
 import { useEffect, useRef, useState } from "react";
 import { judgeWritten, pickNext } from "@/lib/ask";
-import type { RepoMapData } from "@/lib/prepare";
-import { TYPE_NAME, filesOf, isWeak, isWritten, markBreaks, nameOf, type RepoAnswer, type RepoQuestion } from "@/lib/questions";
+import type { VivaMap } from "@/lib/prepare";
+import { TYPE_NAME, filesOf, isAboutPage, isWeak, isWritten, markBreaks, nameOf, type RepoAnswer, type RepoQuestion } from "@/lib/questions";
 import { isUnsure, raiseMark } from "@/lib/viva";
 import { RunLabel } from "./Belief";
+import { HeadingLink, PageMap } from "./PageMap";
 import { RepoMap } from "./RepoMap";
-import { AnswerReview, CodePicture, GitHubLink, Prose, SavedNote } from "./RepoReview";
+import { AnswerReview, CodePicture, EvidenceLink, Prose, SavedNote } from "./RepoReview";
 import { FollowUp, VivaScreen } from "./VivaScreen";
 import { Waiting } from "./Waiting";
 
 const MIN_ANSWER = 10;
 const LONGEST_PICK_MS = 4_000; // then the normal order is kept
 
-type Props = { map: RepoMapData; questions: RepoQuestion[]; onFinish: (answers: RepoAnswer[]) => void };
+type Props = { map: VivaMap; questions: RepoQuestion[]; onFinish: (answers: RepoAnswer[]) => void };
 
 export function RepoViva({ map, questions, onFinish }: Props) {
   const [queue, setQueue] = useState(questions);
@@ -85,7 +86,7 @@ export function RepoViva({ map, questions, onFinish }: Props) {
             label: `Code from ${question.code.file}`,
             start: question.code.start,
             end: question.code.start + question.code.lines.length - 1,
-            link: <p className="mt-1"><GitHubLink map={map} at={question.evidence[0]} /></p>,
+            link: <p className="mt-1"><EvidenceLink map={map} at={question.evidence[0]} /></p>,
             next: nextLabel,
           }}
           onFinish={([attempt]) =>
@@ -108,10 +109,13 @@ const PLACEHOLDER = {
   impact: "Say what the caller does with it, and what goes wrong",
   why: "Say what it does and what would happen otherwise",
   change: "Say what is wrong and what it leads to",
+  idea: "Say how it works in this case, in your own words",
+  reason: "Give the reason, and what the alternative would lead to",
+  consequence: "Say what follows, step by step",
 };
 
 type AskProps = {
-  map: RepoMapData;
+  map: VivaMap;
   question: Exclude<RepoQuestion, { type: "run" }>;
   intro: React.ReactNode;
   nextLabel: string;
@@ -129,6 +133,7 @@ function Ask({ map, question: q, intro, nextLabel, leaving, onWeak, onNext }: As
   const heading = useRef<HTMLHeadingElement>(null);
   const verdict = useRef<HTMLHeadingElement>(null);
   const field = useRef<HTMLTextAreaElement>(null);
+  const against = isAboutPage(q) ? "page" : "code";
   const settled = answer !== null && !marking && answer.followUp?.status !== "open";
 
   useEffect(() => heading.current?.focus(), []);
@@ -238,7 +243,7 @@ function Ask({ map, question: q, intro, nextLabel, leaving, onWeak, onNext }: As
               </div>
             )}
             {missing && <p role="alert" className="font-medium text-pen">{missing}</p>}
-            {marking && <div aria-live="polite"><Waiting>Marking your answer against the code…</Waiting></div>}
+            {marking && <div aria-live="polite"><Waiting>{`Marking your answer against the ${against}…`}</Waiting></div>}
             <div className="flex flex-wrap gap-3">
               <button type="submit" disabled={marking} className="button-main">Check my answer</button>
               <button type="button" disabled={marking} onClick={() => void submit(true)} className="button-plain">I&apos;m not sure</button>
@@ -251,7 +256,7 @@ function Ask({ map, question: q, intro, nextLabel, leaving, onWeak, onNext }: As
             <p className="break-words"><span className="font-semibold">You answered:</span> {answer.text}</p>
             <p className="break-words border-l-4 border-ink pl-3"><Prose>{answer.feedback ?? ""}</Prose></p>
             {marking ? (
-              <Waiting>Marking your answer against the code…</Waiting>
+              <Waiting>{`Marking your answer against the ${against}…`}</Waiting>
             ) : (
               <FollowUp
                 question={answer.followUp!.question}
@@ -265,7 +270,7 @@ function Ask({ map, question: q, intro, nextLabel, leaving, onWeak, onNext }: As
         {answer && settled && (
           <section aria-labelledby="verdict" className="space-y-4">
             <h2 id="verdict" ref={verdict} tabIndex={-1} className="font-display text-2xl font-bold outline-none">
-              {answer.mark === 2 ? "You know this" : answer.mark === 1 ? "Nearly" : answer.mark === null ? "Not marked" : answer.skipped ? "Here is what happens" : "Not what the code does"}
+              {answer.mark === 2 ? "You know this" : answer.mark === 1 ? "Nearly" : answer.mark === null ? "Not marked" : answer.skipped ? (isAboutPage(q) ? "Here is the idea" : "Here is what happens") : isAboutPage(q) ? "Not what the page says" : "Not what the code does"}
             </h2>
             <AnswerReview map={map} answer={answer} showAnswer={!answer.skipped && isWritten(q)} />
             {leaving && <Waiting>Choosing your next question…</Waiting>}
@@ -278,7 +283,16 @@ function Ask({ map, question: q, intro, nextLabel, leaving, onWeak, onNext }: As
 }
 
 /** The map or the code. Nothing here may give the answer away before it is settled. */
-function Picture({ map, question: q, settled }: { map: RepoMapData; question: AskProps["question"]; settled: boolean }) {
+function Picture({ map, question: q, settled }: { map: VivaMap; question: AskProps["question"]; settled: boolean }) {
+  if ("page" in map)
+    return (
+      <figure>
+        <PageMap map={map} highlight={q.component} compact />
+        <figcaption className="mt-2 text-sm">
+          Outlined in red: the section this question is about. <HeadingLink page={map.page} id={q.component}>Open it on the page</HeadingLink>
+        </figcaption>
+      </figure>
+    );
   if (q.type !== "breaks") return <CodePicture question={q} answered={settled} tall />;
   const asked = filesOf(q);
   const affected = settled ? q.options.filter((o) => o.affected).map((o) => o.chain[0]) : [];

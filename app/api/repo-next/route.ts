@@ -2,7 +2,7 @@ import { UNTRUSTED, askModel, fence, isObject, route, text } from "@/lib/ai";
 
 export const maxDuration = 15;
 
-const INSTRUCTIONS = `You are an examiner choosing the next question in an oral exam about a code repository. The student has just given a wrong or vague answer. From the remaining questions, choose the one that best probes the same weakness: the same idea, the same part of the code, or something that depends on it. If none is related, choose the most general one.
+const INSTRUCTIONS = `You are an examiner choosing the next question in an oral exam about a code repository or a web page. The student has just given a wrong or vague answer. From the remaining questions, choose the one that best probes the same weakness: the same idea, the same part of it, or something that depends on it. If none is related, choose the most general one.
 
 "next": the number of that question.
 

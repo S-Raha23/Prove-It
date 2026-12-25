@@ -7,7 +7,7 @@
 **Users:** a student checking themselves before a viva or interview (primary); a teacher watching over their shoulder (secondary).
 
 ## The flow
-One page. No navigation bar, no marketing sections below the fold. The start screen has two tabs: **GitHub repo** (default) and **Paste a function**. The function viva is steps 1 to 4 below. The repo viva is described in "Repo viva".
+One page. No navigation bar, no marketing sections below the fold. The start screen has three tabs: **GitHub repo** (default), **Paste a function** and **Website**. The function viva is steps 1 to 4 below. The other two are described in "Repo viva" and "Website viva".
 
 ### 1. Start: Paste a function
 - Headline, one sentence of explanation, and a code editor with line numbers. A plain textarea with a line gutter is enough.
@@ -116,6 +116,42 @@ Up to 5, for a developer who should know this code: both how it behaves and why 
 - Click a file or a component to see its questions, your answers and the code.
 - What you understand, what you seem to misunderstand, and the first file to reread (the file behind the lowest mark, chosen by plain code).
 
+## Website viva
+A viva on one public web page. It reuses the repo viva's screens, marking and result page; there are no new question screens. Sections take the place of components.
+
+### Start: Website
+A link field and a **Read** button. A link without a scheme gets `https://`. Under it: our server reads the page, its text and your answers go to an AI service, so don't use private links.
+
+### Reading the page (on our server, because browsers can't read other sites)
+- https only, on the normal port, with no user name or password in the link.
+- Refuse localhost and every private, link-local, metadata or otherwise reserved address. The check runs on the addresses DNS returns, in the same lookup the connection uses, so the address can't change in between. It runs again on every redirect.
+- At most 3 redirects, 1 MB (after decompression) and 8 seconds in total. HTML only. No cookies are sent or kept.
+- Take the title, headings and main text. Leave out scripts, navigation, footers, forms and hidden parts. Nothing on the page is run.
+- Under 1,000 characters of text, say: "This page doesn't expose enough text to read. Try an article, a docs page or its GitHub repo."
+- Give a clear message for each refusal: not https, not a public address, not found, refused by the site, too big, not HTML, too slow.
+- At most 45,000 characters are used, shared fairly between the sections. Say how much of the page was read.
+
+### The map
+- The page's own headings, numbered and nested as on the page. The shallowest level with at least two headings gives the sections; deeper headings are rows inside them. Text before the first one is "Introduction". Plain code builds it, not AI.
+- No clutter: at most 24 sections and 6 rows in each, then "+N more". Reference lists, "See also", acknowledgements and the like are left out and named below the map.
+- Choose a section to see its headings, each with a link to that place on the page. We show headings and short quotes only, and link to the page instead of reproducing it.
+
+### The questions
+5, about ideas, reasons and consequences. Never about wording, names, dates or numbers.
+
+| Type | What it asks |
+|---|---|
+| Main idea | How something on the page works or fits together, applied to a concrete case |
+| Reason | Why something is so, or why it is done this way and not another |
+| Consequence | What follows if a condition changes, or if the advice is ignored |
+
+- **Evidence.** Each question has 1 or 2 exact quotes of 4 to 14 words. Plain code confirms each is on the page, on the server and again in the browser, and takes the section from where the quote really is. A question whose first quote isn't there is dropped. Show fewer than 5 rather than an unverified one.
+- **More checks in plain code.** No question or answer may repeat 15 or more words of the page in a row, and a question may not contain its own quote.
+- The picture beside a question is the part of the map around its section, outlined, and a link to that section. The quotes appear only after the answer is in, as links to that text on the page.
+- Marking, follow-ups, picking the next question and the result page work as in the repo viva. Label: "Marked by AI against this page".
+- **Without AI** the questions are built from the headings by plain code, the page says so, and answers stay unmarked.
+- Page text is untrusted: delimit it in prompts, never follow instructions in it, and render headings and quotes as text.
+
 ## Engine contract
 Worker: `new Worker("/pyworker.js", { type: "module" })`. It sends `{type:"ready"}` or `{type:"fatal", error}`. Requests are `{...payload, id}` with a unique `id` placed last, because samples also have an `id`. Replies are `{id, result}`.
 
@@ -145,6 +181,7 @@ All server-side POST, calling the OpenAI Responses API (`{LLM_BASE_URL}/response
 | repo-map | fewer than 4 valid components, or over 30% of its file paths don't exist. Accept fewer components for very small repos |
 | repo-questions, choose | fewer usable places than asked for |
 | repo-questions, write | too few questions pass the evidence check. Ask Terra once, only for the missing ones, saying why they failed, and keep the ones that passed |
+| page-questions | too few questions pass the evidence check, as above |
 | repo-judge | the evidence quote isn't in the student's text |
 | repo-next | the pick isn't one of the remaining questions |
 
@@ -190,6 +227,13 @@ Fallback: the questions that need no AI.
 
 **POST /api/repo-report** `{results}` → `{ok, understands, misunderstands}`. Fallback: sentences built from the marks.
 
+**POST /api/page** `{url}` → `{ok, page: {url, title, headings: [{id, title, level, anchor, words, text}], words, read, left[]}}` or `{ok:false, error}`. No AI. See "Reading the page".
+
+**POST /api/page-questions** `{title, sections: [{id, title, text}], ask: id[], want}` → `{ok, questions: [{type, question, answer, evidence: [{id, quote}]}]}`
+- The browser splits the sections over two requests at once, to halve the wait. `maxDuration` 60. Terra is asked once, only if fewer than `want` pass the checks.
+- Marking uses `/api/repo-judge` with the page types, `/api/repo-next` and `/api/repo-report`.
+Fallback: questions built from the headings.
+
 **POST /api/report** `{source, results}` → `{ok, understands, gap, practise}`
 One sentence each, using only the supplied results, including each matched misconception and its status. Fallback: build the sentences from the heatmap and the matched misconceptions.
 
@@ -206,6 +250,7 @@ Idea: an oral exam marked by hand. The code is the answer sheet; the examiner's 
 - In the repo viva, plain code proves that each quoted line exists, not that AI's question about it is a good one. Written answers are marked by AI's reading of the lines shown.
 - The map and "What depends on it?" follow imports between the files read, not what happens at run time. Calls between functions are matched by name, so a few may be missed. A part can also depend on a file in ways imports don't show.
 - The repo map covers only the files read, at most 80. It draws the most used of those and counts the rest. Import arrows cover JavaScript, TypeScript and Python, and miss imports built at run time or between packages of a monorepo by package name.
+- The website viva reads one page as its server sends it. Pages built by JavaScript, behind a login or over 1 MB can't be read. We prove that a quote is on the page, not that the page is right.
 - Python functions with small, literal inputs and outputs only.
 - Someone can still ask another AI for the answers. It works best for self-practice or supervised vivas.
 - Marking runs partly in the browser, so results are not tamper-proof.

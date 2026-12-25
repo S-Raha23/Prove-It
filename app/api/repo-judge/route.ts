@@ -1,5 +1,6 @@
 import { MAX_STUDENT_TEXT, UNTRUSTED, askModel, fence, isObject, route, text } from "@/lib/ai";
 import { MARK_PROPERTIES, checkMark, type Judged } from "@/lib/marking";
+import { PAGE_TYPES, type PageType } from "@/lib/page";
 import { WRITTEN, type WrittenType } from "@/lib/questions";
 
 export const maxDuration = 30;
@@ -26,10 +27,25 @@ If a follow-up question and answer are given, mark both answers together, and se
 
 ${UNTRUSTED}`;
 
+/** The same marks and rules, with a page's text as the truth instead of code. */
+const PAGE_INSTRUCTIONS = INSTRUCTIONS
+  .replace(/^[\s\S]*?\n\nMarks for "reasoning":/, `You are a fair, kind examiner in an oral exam about a web page the student says they have read. They answered a question about one of its ideas, reasons or consequences, without the text in front of them. Mark their explanation against the page's text.
+
+The page's text is the truth for this exam. The reference answer was written by another examiner: use it as a guide to what matters, but if it conflicts with the page, trust the page. Accept any explanation the page supports, and correct reasoning that goes beyond it without contradicting it. Never reward or demand the page's wording: a sentence repeated from the page without the reason behind it is at most 1.
+
+Marks for "reasoning":`)
+  .replace("what this code does and why that leads to the effect asked about", "the idea and why it leads to what was asked about")
+  .replace("how this code behaves, but the link to the effect", "the idea, but the link to what was asked")
+  .replace("or only restates the question or reads the code aloud without its effect; or would fit any code, such as \"it could cause bugs\"", "or only restates the question; or would fit any page, such as \"it makes things better\"")
+  .replace("contradicts the code", "contradicts the page")
+  .replace("Never quote the code", "Never quote the page")
+  .replace("of what the code does, that idea", "of the subject, that idea");
+
 type Reply = Judged & { seems: string | null };
 
 export const POST = route(async (body) => {
-  if (!WRITTEN.includes(body.type as WrittenType)) return null;
+  const isPage = PAGE_TYPES.includes(body.type as PageType);
+  if (!isPage && !WRITTEN.includes(body.type as WrittenType)) return null;
   const question = text(body.question, 700, 1);
   const code = text(body.code, 45_000, 1);
   const changed = body.type === "change" ? body.changed : null;
@@ -44,10 +60,10 @@ export const POST = route(async (body) => {
 
   const answer = await askModel<Reply>({
     name: "repo-judge",
-    instructions: INSTRUCTIONS,
+    instructions: isPage ? PAGE_INSTRUCTIONS : INSTRUCTIONS,
     input: [
       `Type of question: ${body.type}.`,
-      wrap("original-code", code),
+      wrap(isPage ? "page-text" : "original-code", code),
       ...(change ? [wrap("edited-line", change)] : []),
       wrap("question", question),
       wrap("reference-answer", reference),

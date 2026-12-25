@@ -56,6 +56,7 @@ export const STATUS_WORD: Record<LineStatus, string> = {
 };
 
 export const UNMARKED = "Reasoning wasn't marked this time. Your score uses your predictions.";
+export const PAGE_DISCLAIMER = "This is practice feedback. Don't use it alone to grade or accuse anyone.";
 export const DISCLAIMER =
   "This is practice feedback, not proof of who wrote the code. Don't use it alone to grade or accuse anyone.";
 

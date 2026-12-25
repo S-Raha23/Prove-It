@@ -1,8 +1,9 @@
 // Prepares a repo viva in the browser: AI chooses and writes, plain code cuts, checks and orders.
-import { choosePlaces, suggestInputs, writeQuestions, type Place } from "./ask";
+import { choosePlaces, suggestInputs, writePageQuestions, writeQuestions, type Place } from "./ask";
 import { getEngine } from "./engine";
 import { findCalls } from "./flow";
 import type { RepoScan } from "./github";
+import { askable, headingsIn, isOnPage, pickDrafts, plainDrafts, sectionOf, sectionText, type WebPage } from "./page";
 import {
   MAX_QUESTIONS, allEvidence, breaksCandidates, breaksQuestion, checkEvidence, excerpt, inOrder, makeEdit, pythonFunctions, relevantCodes,
   type Breaks, type Code, type RepoQuestion,
@@ -18,11 +19,16 @@ export type RepoMapData = {
   saved?: { date: string; questions: RepoQuestion[] };
 };
 
+/** A web page in the same screens: sections are its components, headings its files. */
+export type PageMapData = { page: WebPage; components: Component[]; saved?: undefined };
+export type VivaMap = RepoMapData | PageMapData;
+
 export type Prepared = { questions: RepoQuestion[]; /** False when AI wrote none of them. */ usedAi: boolean };
 
 const CHANGE_QUESTION = "One line here was changed, so it no longer matches the real file. What would go wrong when this code runs, and why?";
 const ENOUGH = 4; // below this, the import graph fills a gap
 const TRY_FUNCTIONS = 8;
+const MAX_PASSAGE = 44_000; // what the marking route accepts
 const ASK_INPUTS_FOR = 2;
 const MAX_BREAKS_ALONE = 3; // more of the same type would only be repetition
 
@@ -148,6 +154,30 @@ async function runQuestion(scan: RepoScan, components: Component[]): Promise<Rep
     // Python is unavailable or a function hung. The viva goes on without this question.
   }
   return null;
+}
+
+/** Questions on a web page. AI writes them; plain code confirms every quote against the page. */
+export async function preparePage({ page }: PageMapData): Promise<Prepared> {
+  const ids = askable(page);
+  // Two requests at once take about half as long as one. Each gets every other section.
+  const halves = (ids.length > 1 ? [0, 1] : [0]).map((half) => ids.filter((_, i) => i % 2 === half || ids.length === 1));
+  const drafts = await Promise.all(
+    halves.map((part, i) => writePageQuestions(page, part.flatMap((id) => headingsIn(page, id).map((h) => h.id)), halves.length === 1 ? MAX_QUESTIONS : i ? 2 : 3)),
+  );
+  const good = pickDrafts(drafts.flat().filter((d) => d.evidence.every((e) => isOnPage(page, e))), MAX_QUESTIONS);
+  const used = good.length ? good : plainDrafts(page, MAX_QUESTIONS);
+  return {
+    usedAi: good.length > 0,
+    questions: used.map((d, i) => ({
+      id: `page-${i}`,
+      type: d.type,
+      component: sectionOf(d.evidence[0].id),
+      question: d.question,
+      answer: d.answer,
+      evidence: d.evidence.map((e) => ({ file: e.id, start: 1, end: 1, quote: e.quote })),
+      passage: [...new Set(d.evidence.map((e) => sectionOf(e.id)))].map((id) => sectionText(page, id)).join("\n\n").slice(0, MAX_PASSAGE),
+    })),
+  };
 }
 
 export const EXAMPLE_URL = "/example-repo.json";

@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { ResultScreen } from "@/components/ResultScreen";
 import { MapScreen } from "@/components/MapScreen";
+import { PageScreen } from "@/components/PageScreen";
+import { PageStart } from "@/components/PageStart";
 import { RepoResult } from "@/components/RepoResult";
 import { RepoStart } from "@/components/RepoStart";
 import { RepoViva } from "@/components/RepoViva";
@@ -11,15 +13,15 @@ import { StartTabs, type StartTab } from "@/components/StartTabs";
 import { VivaScreen } from "@/components/VivaScreen";
 import { writeRepoReport, writeReport } from "@/lib/ask";
 import { getEngine } from "@/lib/engine";
-import { prepareQuestions, type Prepared, type RepoMapData } from "@/lib/prepare";
+import { preparePage, prepareQuestions, type Prepared, type VivaMap } from "@/lib/prepare";
 import type { RepoAnswer, RepoReport } from "@/lib/questions";
 import { errorText, type Attempt, type Heatmap, type Report, type Viva } from "@/lib/viva";
 
 type Stage =
   | { name: "start" }
-  | { name: "map"; map: RepoMapData; prepared?: Prepared }
-  | { name: "repo-viva"; map: RepoMapData; prepared: Prepared; round: number }
-  | { name: "repo-result"; map: RepoMapData; prepared: Prepared; round: number; answers: RepoAnswer[]; report?: RepoReport | null }
+  | { name: "map"; map: VivaMap; prepared?: Prepared }
+  | { name: "repo-viva"; map: VivaMap; prepared: Prepared; round: number }
+  | { name: "repo-result"; map: VivaMap; prepared: Prepared; round: number; answers: RepoAnswer[]; report?: RepoReport | null }
   | { name: "viva"; viva: Viva; round: number }
   | { name: "result"; viva: Viva; round: number; attempts: Attempt[]; heat: Heatmap; report?: Report | null };
 
@@ -49,14 +51,14 @@ export default function Page() {
   }
 
   /** Questions are written while the student looks at the map. */
-  async function openMap(map: RepoMapData) {
+  async function openMap(map: VivaMap) {
     if (map.saved) return setStage({ name: "map", map, prepared: { questions: map.saved.questions, usedAi: true } });
     setStage({ name: "map", map });
-    const prepared = await prepareQuestions(map).catch((): Prepared => ({ questions: [], usedAi: false }));
+    const prepared = await ("page" in map ? preparePage(map) : prepareQuestions(map)).catch((): Prepared => ({ questions: [], usedAi: false }));
     setStage((now) => (now.name === "map" && now.map === map ? { ...now, prepared } : now));
   }
 
-  async function finishRepo(map: RepoMapData, prepared: Prepared, round: number, answers: RepoAnswer[]) {
+  async function finishRepo(map: VivaMap, prepared: Prepared, round: number, answers: RepoAnswer[]) {
     setStage({ name: "repo-result", map, prepared, round, answers });
     const report = await writeRepoReport(map.components, answers);
     setStage((now) => (now.name === "repo-result" && now.answers === answers ? { ...now, report } : now));
@@ -65,7 +67,12 @@ export default function Page() {
   const toStart = () => setStage({ name: "start" });
   if (stage.name === "map") {
     const { map, prepared } = stage;
-    return <MapScreen map={map} prepared={prepared} onStart={() => prepared && setStage({ name: "repo-viva", map, prepared, round: 0 })} onNewRepo={toStart} />;
+    const start = () => prepared && setStage({ name: "repo-viva", map, prepared, round: 0 });
+    return "page" in map ? (
+      <PageScreen map={map} prepared={prepared} onStart={start} onNewPage={toStart} />
+    ) : (
+      <MapScreen map={map} prepared={prepared} onStart={start} onNewRepo={toStart} />
+    );
   }
   if (stage.name === "repo-viva") {
     const { map, prepared, round } = stage;
@@ -104,6 +111,7 @@ export default function Page() {
       tab={tab}
       onTab={setTab}
       repo={<RepoStart onMap={(map) => void openMap(map)} />}
+      page={<PageStart onMap={(map) => void openMap(map)} />}
       paste={
         <PasteStart
           draft={draft}

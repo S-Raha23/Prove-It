@@ -19,8 +19,13 @@ The map starts at the entry points on the left and runs to the files everything 
 
 "Try the saved example" loads `public/example-repo.json`, a real scan of pallets/click with its questions, so it works when GitHub or the AI service doesn't. To refresh it, run the app with `npm run dev`, scan the repo and choose "Save as the example" on the map, then put the file in `public/`.
 
+## Website viva
+The "Website" tab does the same for one public web page. Our server fetches it: https only, no private or local addresses (checked after DNS and again on every redirect), at most 3 redirects, 1 MB and 8 seconds, HTML only, no cookies. The map is the page's own heading structure. AI writes up to five questions about ideas, reasons and consequences, and each is shown only if plain code found its quote of under 15 words on the page. The app shows headings and those quotes, and links to the page for the rest.
+
+It reads what the server sends, so pages built by JavaScript or behind a login don't work. Without AI, the questions are general ones built from the headings, and answers aren't marked. The page's text is sent to the AI service, so don't use private links. HTML is parsed with `parse5`.
+
 ## AI models
 The cheaper model (`LLM_MODEL`) answers first. The stronger one (`LLM_FALLBACK_MODEL`) is asked once, only when a check in the code rejects the first reply. `LLM_FALLBACK_DAILY_LIMIT` caps those calls per day (default 60, counted in UTC); after that the app uses its no-AI fallbacks.
 
 ## Limits are best-effort
-The AI routes allow 40 requests per IP address every 10 minutes. One repo viva uses up to about 20, so a few people on the same network can reach it. That count and the daily fallback count are kept in memory, so both are best-effort on serverless: each instance counts separately and forgets its counts when it restarts. For a hard cap on cost, set a spending limit in your OpenAI account.
+The AI routes allow 40 requests per IP address every 10 minutes. One repo or website viva uses up to about 20, so a few people on the same network can reach it. That count and the daily fallback count are kept in memory, so both are best-effort on serverless: each instance counts separately and forgets its counts when it restarts. For a hard cap on cost, set a spending limit in your OpenAI account.
