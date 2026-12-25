@@ -21,8 +21,8 @@ const LANGUAGES: Record<string, string> = {
 };
 const GRAPH_LANGUAGES = new Set(["JavaScript", "TypeScript", "Python"]);
 
-const baseName = (path: string) => path.slice(path.lastIndexOf("/") + 1);
-const dirName = (path: string) => (path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "");
+export const baseName = (path: string) => path.slice(path.lastIndexOf("/") + 1);
+export const dirName = (path: string) => (path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "");
 export const languageOf = (path: string): string | undefined => {
   const name = baseName(path);
   return name.includes(".") ? LANGUAGES[name.slice(name.lastIndexOf(".") + 1).toLowerCase()] : undefined;
@@ -61,7 +61,7 @@ const ENTRY = /^(main|index|app|server|cli|__main__|manage|wsgi|asgi|mod|lib|pro
 const ROUTE_FILE = /^(route|page|layout|urls|views|routes|router|controller)\.\w+$|\.(controller|route|routes|router)\.\w+$/i;
 const ROUTE_DIR = /^(routes?|routers?|api|controllers?|handlers?|views|endpoints|pages|app)$/i;
 const CORE_DIR = /^(src|lib|core|packages|server|client|services?|models?|internal|pkg|cmd|components|hooks|store|domain)$/i;
-const TEST = /(^|\/)(tests?|__tests__|specs?|e2e|testing|__mocks__|fixtures|cypress)(\/|$)|[._-](test|spec|stories|e2e)\.\w+$|(^|\/)(test_[^/]+|conftest)\.py$/i;
+const TEST = /(^|\/)(tests?|test-d|__tests__|specs?|e2e|testing|__mocks__|fixtures|cypress)(\/|$)|[._-](test|spec|stories|e2e)\.\w+$|(^|\/)(test_[^/]+|conftest)\.py$/i;
 const SIDE_DIR = /(^|\/)(examples?|docs?(_src)?|[\w-]*-docs|demos?|benchmarks?|bench|scripts?|tools|samples?|tutorials?|playgrounds?|website|\.github|\.storybook)\//i;
 export const isTest = (path: string) => TEST.test(path);
 /** Tests, examples, docs and tooling: they use the project rather than being part of how it works. */
@@ -91,7 +91,10 @@ export function importance({ path, size }: TreeFile, repoName: string): number {
 }
 
 const isReadme = (path: string) => /^readme(\.(md|markdown|rst|txt))?$/i.test(path);
-const isTsConfig = (path: string) => /^(ts|js)config[\w.-]*\.json$/i.test(baseName(path));
+export const isTsConfig = (path: string) => /^(ts|js)config[\w.-]*\.json$/i.test(baseName(path));
+
+/** Files that say how a project is started or used. */
+export const isManifest = (path: string) => /^(package\.json|pyproject\.toml|setup\.cfg)$/.test(baseName(path));
 
 export type Selection = {
   read: TreeFile[];
@@ -118,13 +121,14 @@ export function selectFiles(files: TreeFile[], repoName: string, first?: { read:
     if (languageOf(file.path)) {
       if (reason) skipped[reason] = (skipped[reason] ?? 0) + 1;
       else code.push(file);
-    } else if (!reason && (isReadme(file.path) || isTsConfig(file.path))) support.push(file);
+    } else if (!reason && (isReadme(file.path) || isTsConfig(file.path) || isManifest(file.path))) support.push(file);
   }
   const depth = (f: TreeFile) => f.path.split("/").length;
   const configs = support.filter((f) => isTsConfig(f.path) && !SIDE_DIR.test(f.path) && !TEST.test(f.path));
   const read = first ? [...first.read] : [
     ...support.filter((f) => isReadme(f.path)).slice(0, 1),
     ...configs.sort((a, b) => depth(a) - depth(b) || a.path.localeCompare(b.path)).slice(0, 6),
+    ...support.filter((f) => isManifest(f.path) && !isSide(f.path)).sort((a, b) => depth(a) - depth(b) || a.path.localeCompare(b.path)).slice(0, 4),
   ];
   let bytes = read.reduce((sum, f) => sum + f.size, 0);
   const fits = read.length + code.length <= MAX_FILES && bytes + code.reduce((sum, f) => sum + f.size, 0) <= MAX_TOTAL_BYTES;
@@ -407,7 +411,7 @@ export function outline(path: string, source: string): Outline {
 
 // ---------- the import graph ----------
 
-function joinPath(dir: string, relative: string): string | null {
+export function joinPath(dir: string, relative: string): string | null {
   const parts = dir ? dir.split("/") : [];
   for (const part of relative.split("/")) {
     if (part === "..") {
@@ -420,7 +424,7 @@ function joinPath(dir: string, relative: string): string | null {
 
 const SCRIPT_EXT = ["ts", "tsx", "js", "jsx", "mts", "cts", "mjs", "cjs", "d.ts", "vue", "svelte"];
 
-function scriptFile(target: string | null, all: Set<string>): string | null {
+export function scriptFile(target: string | null, all: Set<string>): string | null {
   if (target === null) return null;
   if (all.has(target)) return target;
   const swapped = /\.[mc]?jsx?$/.test(target) ? [target.replace(/js(x?)$/, "ts$1"), target.replace(/jsx?$/, "tsx")] : [];
@@ -512,7 +516,7 @@ function scriptImports({ code, bare }: Masked, runtimeOnly: boolean): string[] {
   return found;
 }
 
-function pythonModule(root: string, dotted: string[], all: Set<string>): string | null {
+export function pythonModule(root: string, dotted: string[], all: Set<string>): string | null {
   const base = [root, ...dotted].filter(Boolean).join("/");
   return [`${base}.py`, base ? `${base}/__init__.py` : "__init__.py"].find((p) => all.has(p)) ?? null;
 }
@@ -657,4 +661,29 @@ export function componentLinks(components: Component[], outlines: Outline[], edg
     links.set(key, link);
   }
   return [...links.values()];
+}
+
+/** Users before what they use: order by outgoing minus incoming imports, then rank by the longest chain. */
+export function rankComponents(components: Component[], links: Link[]) {
+  const left = new Set(components.map((c) => c.id));
+  const order: string[] = [];
+  while (left.size) {
+    let best = "";
+    let bestScore = -Infinity;
+    for (const id of left) {
+      let score = 0;
+      for (const l of links) if (left.has(l.from) && left.has(l.to)) score += l.from === id ? l.imports : l.to === id ? -l.imports : 0;
+      if (score > bestScore) [best, bestScore] = [id, score];
+    }
+    left.delete(best);
+    order.push(best);
+  }
+  const at = new Map(order.map((id, i) => [id, i]));
+  const rank = new Map<string, number>();
+  for (const id of order)
+    rank.set(id, Math.max(0, ...links.filter((l) => l.to === id && at.get(l.from)! < at.get(id)!).map((l) => rank.get(l.from)! + 1)));
+  const linked = new Set(links.flatMap((l) => [l.from, l.to]));
+  const last = Math.max(0, ...rank.values());
+  for (const id of order) if (!linked.has(id) && linked.size) rank.set(id, last + 1);
+  return { order, rank };
 }

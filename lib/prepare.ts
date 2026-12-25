@@ -1,9 +1,10 @@
 // Prepares a repo viva in the browser: AI chooses and writes, plain code cuts, checks and orders.
 import { choosePlaces, suggestInputs, writeQuestions, type Place } from "./ask";
 import { getEngine } from "./engine";
+import { findCalls } from "./flow";
 import type { RepoScan } from "./github";
 import {
-  MAX_QUESTIONS, allEvidence, breaksCandidates, breaksQuestion, checkEvidence, excerpt, inOrder, makeEdit, pythonFunctions, shuffle,
+  MAX_QUESTIONS, allEvidence, breaksCandidates, breaksQuestion, checkEvidence, excerpt, inOrder, makeEdit, pythonFunctions, relevantCodes,
   type Breaks, type Code, type RepoQuestion,
 } from "./questions";
 import { mapRequest, type Component } from "./repo";
@@ -20,7 +21,7 @@ export type RepoMapData = {
 export type Prepared = { questions: RepoQuestion[]; /** False when AI wrote none of them. */ usedAi: boolean };
 
 const CHANGE_QUESTION = "One line here was changed, so it no longer matches the real file. What would go wrong when this code runs, and why?";
-const AI_PLACES = 4;
+const ENOUGH = 4; // below this, the import graph fills a gap
 const TRY_FUNCTIONS = 8;
 const ASK_INPUTS_FOR = 2;
 const MAX_BREAKS_ALONE = 3; // more of the same type would only be repetition
@@ -31,7 +32,7 @@ export async function prepareQuestions({ scan, summary, components }: RepoMapDat
   const { files } = mapRequest(scan.name, "", "", scan.outlines, scan.edges);
   const [run, chosen] = await Promise.all([
     runQuestion(scan, components),
-    summary === null ? null : choosePlaces(files, components, hubs.map((h) => h.target), AI_PLACES),
+    summary === null ? null : choosePlaces(files, components, findCalls(scan.outlines, scan.sources, scan.edges), MAX_QUESTIONS),
   ]);
 
   const all = new Set(scan.paths);
@@ -45,23 +46,23 @@ export async function prepareQuestions({ scan, summary, components }: RepoMapDat
       if (question && verified(question, scan)) breaks.push(question);
     }
   };
-  addBreaks([...hubs.filter((h) => h.target === chosen?.hub), ...hubs], 1);
 
-  const room = MAX_QUESTIONS - breaks.length - (run ? 1 : 0);
-  // One more than needed, so a dropped question can usually be replaced at once.
-  const written = chosen ? oneOfEach(await writeFor(oneOfEach(chosen.places).slice(0, room + 1), room, scan, summary ?? "", components)).slice(0, room) : [];
+  const room = MAX_QUESTIONS - (run ? 1 : 0);
+  // More than needed, so a dropped question can usually be replaced at once.
+  const written = chosen ? oneOfEach(await writeFor(oneOfEach(chosen.places).slice(0, 6), room, scan, summary ?? "", components)).slice(0, room) : [];
   // The import graph can fill a gap, because its answers are certain. Without AI it is most of the viva.
   const covered = new Set([...written, ...(run ? [run] : [])].map((q) => q.component));
-  addBreaks([...hubs.filter((h) => !covered.has(h.component)), ...hubs], chosen && written.length ? Math.min(2, MAX_QUESTIONS - written.length - (run ? 1 : 0)) : MAX_QUESTIONS - 1);
+  if (written.length && written.length + (run ? 1 : 0) < ENOUGH) addBreaks([...hubs.filter((h) => !covered.has(h.component)), ...hubs], 1);
   if (!written.length) addBreaks(hubs, MAX_BREAKS_ALONE, false);
   return { questions: inOrder([...breaks, ...written, ...(run ? [run] : [])]).slice(0, MAX_QUESTIONS), usedAi: written.length > 0 };
 }
 
 const verified = (q: RepoQuestion, scan: RepoScan) => allEvidence(q).length > 0 && allEvidence(q).every((e) => checkEvidence(scan.sources, e));
 
-/** One of each type before a second of any. */
+/** One of each type before a second of any, starting with the ones that say most about the author. */
+const PRIORITY = ["trace", "design", "impact", "change", "why"];
 function oneOfEach<T extends { type: string }>(places: T[]): T[] {
-  const first = places.filter((p, i) => places.findIndex((q) => q.type === p.type) === i);
+  const first = places.filter((p, i) => places.findIndex((q) => q.type === p.type) === i).sort((a, b) => PRIORITY.indexOf(a.type) - PRIORITY.indexOf(b.type));
   return [...first, ...places.filter((p) => !first.includes(p))];
 }
 
@@ -76,17 +77,24 @@ async function writeFor(places: Place[], need: number, scan: RepoScan, summary: 
     return { type: p.type, component: components[p.component].name, focus: p.focus, excerpts: codes };
   });
   if (!cut.length) return [];
-  const reply = await writeQuestions(scan.name, summary, cut, Math.min(need, cut.length));
+  // Two requests at once take about half as long as one.
+  const batches = [0, 1].map((half) => cut.map((_, i) => i).filter((i) => i % 2 === half)).filter((b) => b.length);
+  const replies = await Promise.all(
+    batches.map(async (batch, half) => {
+      const share = Math.min(batch.length, half ? Math.floor(need / 2) : Math.ceil(need / 2));
+      const reply = await writeQuestions(scan.name, summary, batch.map((i) => cut[i]), Math.max(1, share));
+      return (reply?.questions ?? []).map((w) => ({ ...w, place: batch[w.place] }));
+    }),
+  );
   const made: RepoQuestion[] = [];
-  for (const w of reply?.questions ?? []) {
+  for (const w of replies.flat().sort((a, b) => a.place - b.place)) {
     const place = places[w.place];
-    const code = cut[w.place]?.excerpts.find((c) => c.file === w.evidence.file && w.evidence.start >= c.start && w.evidence.end < c.start + c.lines.length);
-    if (!place || !code) continue;
-    const base = { id: `${place.type}-${w.place}`, component: components[place.component].id, question: w.question, answer: w.answer, evidence: [w.evidence] };
+    if (!place || !w.evidence.length) continue;
+    const base = { id: `${place.type}-${w.place}`, component: components[place.component].id, question: w.question, answer: w.answer, evidence: w.evidence };
     let question: RepoQuestion | null = null;
-    if (place.type === "why") question = { ...base, type: "why", code };
-    if (place.type === "flow" && w.steps) question = { ...base, type: "flow", steps: w.steps, shown: shuffle(w.steps[0].evidence.start) };
-    if (place.type === "change" && w.edit) {
+    if (place.type !== "change") question = { ...base, type: place.type, codes: relevantCodes(cut[w.place].excerpts, w) };
+    else if (w.edit) {
+      const [code] = cut[w.place].excerpts;
       const edit = makeEdit(code, w.edit.line, w.edit.replacement);
       if (edit) question = { ...base, type: "change", question: CHANGE_QUESTION, code, edit };
     }

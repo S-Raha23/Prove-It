@@ -9,26 +9,32 @@ export type Evidence = { file: string; start: number; end: number; quote: string
 /** Part of a real file. `start` is the number of its first line. */
 export type Code = { file: string; start: number; lines: string[] };
 export type Edit = { line: number; before: string; after: string };
-export type Step = { text: string; evidence: Evidence };
 export type Option = { id: string; label: string; affected: boolean; /** Files from the option to the changed file. */ chain: string[] };
 
 type Base = { id: string; component: string; question: string; /** What the code does, in a sentence or two. */ answer: string; evidence: Evidence[] };
 export type RepoQuestion = Base &
   (
     | { type: "breaks"; options: Option[] }
-    | { type: "flow"; steps: Step[]; /** The order they are first shown in: indexes into steps. */ shown: number[] }
+    | { type: "design" | "trace" | "impact" | "why"; codes: Code[] }
     | { type: "change"; code: Code; edit: Edit }
-    | { type: "why"; code: Code }
     | { type: "run"; code: Code; viva: Viva }
   );
 export type QuestionType = RepoQuestion["type"];
-export type WrittenType = "change" | "why";
+/** Answered in words and marked by AI. */
+export type WrittenQuestion = Extract<RepoQuestion, { type: "design" | "trace" | "impact" | "why" | "change" }>;
+export const WRITTEN = ["design", "trace", "impact", "why", "change"] as const;
+export type WrittenType = (typeof WRITTEN)[number];
+export const isWritten = (q: RepoQuestion): q is WrittenQuestion => (WRITTEN as readonly string[]).includes(q.type);
+/** All the code a question is about, as it really is. */
+export const codesOf = (q: RepoQuestion): Code[] => ("codes" in q ? q.codes : "code" in q ? [q.code] : []);
 
 export const TYPE_NAME: Record<QuestionType, string> = {
-  breaks: "What breaks?",
-  flow: "Follow the flow",
+  design: "Architecture",
+  trace: "Trace the call",
+  impact: "What breaks?",
+  why: "Design decision",
   change: "Spot the change",
-  why: "Why is it built this way?",
+  breaks: "What depends on it?",
   run: "Run it",
 };
 export const MAX_QUESTIONS = 5;
@@ -65,11 +71,10 @@ export function checkEvidence(sources: Record<string, string>, { file, start, en
   return source !== undefined && source.split(/\r?\n/).slice(start - 1, end).join("\n") === quote;
 }
 
-/** Every quote a question relies on, including its steps and the line it edits. */
+/** Every quote a question relies on, including the line it edits. */
 export function allEvidence(q: RepoQuestion): Evidence[] {
   return [
     ...q.evidence,
-    ...(q.type === "flow" ? q.steps.map((s) => s.evidence) : []),
     ...(q.type === "change" ? [{ file: q.code.file, start: q.edit.line, end: q.edit.line, quote: q.edit.before }] : []),
   ];
 }
@@ -113,19 +118,7 @@ export function makeEdit(code: Code, line: number, replacement: string): Edit | 
   return { line, before, after: before.slice(0, before.length - before.trimStart().length) + replacement.trim() };
 }
 
-/** Steps in one function must follow its lines; otherwise their order would be a guess. */
-export function stepsInOrder(steps: Step[], codes: Code[]): boolean {
-  const home = (e: Evidence) => codes.findIndex((c) => c.file === e.file && e.start >= c.start && e.end < c.start + c.lines.length);
-  return steps.every((s, i) =>
-    steps.slice(i + 1).every((t) => home(s.evidence) !== home(t.evidence) || s.evidence.start < t.evidence.start),
-  );
-}
-
-// Every one of these is at least four swaps away from the right order, so leaving it alone scores 0.
-const SHUFFLES = [[3, 2, 0, 1], [2, 3, 1, 0], [3, 1, 2, 0], [2, 3, 0, 1], [1, 3, 2, 0]];
-export const shuffle = (seed: number) => SHUFFLES[seed % SHUFFLES.length];
-
-// ---------- What breaks? ----------
+// ---------- What depends on it? ----------
 
 type Graph = { components: Component[]; outlines: Outline[]; edges: Edge[]; /** Files that import a repo file we didn't read. */ openEnded: number[] };
 
@@ -327,8 +320,7 @@ export type RepoAnswer = {
   /** null when AI couldn't mark it. */
   mark: Mark | null;
   picked?: string[]; // breaks: option ids
-  order?: number[]; // flow: indexes into steps
-  text?: string; // change, why
+  text?: string; // written answers
   attempt?: Attempt; // run
   feedback?: string;
   /** What they seem to think the code does. */
@@ -342,12 +334,6 @@ export function markBreaks(options: Option[], picked: string[]): Mark {
   return wrong === 1 && options.some((o) => o.affected && picked.includes(o.id)) ? 1 : 0;
 }
 
-export function markOrder(order: number[]): Mark {
-  let swaps = 0;
-  order.forEach((a, i) => order.slice(i + 1).forEach((b) => (swaps += Number(a > b))));
-  return swaps === 0 ? 2 : swaps === 1 ? 1 : 0;
-}
-
 export function seemsFromPicks(options: Option[], picked: string[]): string {
   const extra = options.filter((o) => !o.affected && picked.includes(o.id)).map((o) => o.label);
   const missed = options.filter((o) => o.affected && !picked.includes(o.id)).map((o) => o.label);
@@ -355,12 +341,6 @@ export function seemsFromPicks(options: Option[], picked: string[]): string {
     extra.length ? `You seem to think a change there reaches ${list(extra)}.` : "",
     missed.length ? `You seem to think ${list(missed)} ${missed.length === 1 ? "doesn't" : "don't"} depend on it.` : "",
   ].filter(Boolean).join(" ");
-}
-
-/** Where a wrong order first goes wrong, in plain words. */
-export function seemsFromOrder(steps: Step[], order: number[]): string {
-  const at = order.findIndex((n, i) => n !== i);
-  return at < 0 ? "" : `You seem to think "${steps[order[at]].text}" comes before "${steps[at].text}".`;
 }
 
 /** 0 to 1, or null if it couldn't be marked. "Run it" uses the engine's own weights. */
@@ -381,6 +361,32 @@ export function componentStatus(components: Component[], answers: RepoAnswer[]):
   );
 }
 
+const holds = (c: Code, e: Evidence) => e.file === c.file && e.start >= c.start && e.end < c.start + c.lines.length;
+
+/** Leaves out code that AI looked at but the question doesn't rely on: neither quoted nor named. */
+export function relevantCodes(codes: Code[], { question, answer, evidence }: Pick<Base, "question" | "answer" | "evidence">): Code[] {
+  const named = [...`${question} ${answer}`.matchAll(/`([^`]+)`/g)].flatMap((m) => m[1].match(/[A-Za-z_$][\w$]*/g) ?? []);
+  const defines = (c: Code) => {
+    const head = c.lines.find((l) => l.trim() && !/^\s*(\/\/|\/?\*|#(?![\w$]+\s*\()|@)/.test(l)) ?? "";
+    const name = (/\b(?:def|class|function\*?|const|let|var)\s+([A-Za-z_$][\w$]*)/.exec(head) ?? /^\s*(?:(?:export|default|static|async|public|private|protected|get|set)\s+)*\*?#?([A-Za-z_$][\w$]*)/.exec(head))?.[1];
+    return name !== undefined && named.includes(name);
+  };
+  return codes.filter((c) => evidence.some((e) => holds(c, e)) || defines(c));
+}
+
+/** The files a question was about: the ones its answer rests on. */
+export const filesOf = (q: RepoQuestion): string[] =>
+  q.type === "breaks" ? [q.options.find((o) => o.affected)?.chain.at(-1) ?? ""].filter(Boolean) : [...new Set(q.evidence.map((e) => e.file))];
+
+export function fileStatus(answers: RepoAnswer[]): Record<string, LineStatus> {
+  const scores = new Map<string, number[]>();
+  for (const a of answers) {
+    const s = score(a);
+    if (s !== null) for (const file of filesOf(a.question)) scores.set(file, [...(scores.get(file) ?? []), s]);
+  }
+  return Object.fromEntries([...scores].map(([file, list]) => [file, statusOf(list.reduce((a, b) => a + b, 0) / list.length)]));
+}
+
 export const nameOf = (components: Component[], id: string) => components.find((c) => c.id === id)?.name ?? "";
 
 /** The answer in words, for the result page and for AI. */
@@ -388,7 +394,6 @@ export function answerText(a: RepoAnswer): string {
   const { question: q } = a;
   if (a.skipped) return "I'm not sure";
   if (q.type === "breaks") return a.picked?.length ? list(q.options.filter((o) => a.picked!.includes(o.id)).map((o) => o.label)) : "None of them";
-  if (q.type === "flow") return (a.order ?? []).map((n, i) => `${i + 1}. ${q.steps[n].text}`).join("\n");
   if (q.type === "run" && a.attempt) return `${a.attempt.given ? a.attempt.given.text || a.attempt.given.kind : "Not sure"}. ${a.attempt.reason}`;
   return [a.text, a.followUp?.answer].filter(Boolean).join("\nFollow-up: ");
 }
@@ -407,9 +412,6 @@ export function rereadFirst(answers: RepoAnswer[]): Evidence | null {
   const weak = answers.filter(isWeak).sort((a, b) => score(a)! - score(b)! || byImport(a) - byImport(b))[0];
   if (!weak) return null;
   const { question: q } = weak;
-  // For a wrong order, the first misplaced step; otherwise the first quote.
-  if (q.type === "flow" && weak.order) return q.steps[Math.max(0, weak.order.findIndex((n, i) => n !== i))].evidence;
-  if (q.type === "flow") return q.steps[0].evidence;
   // For a missed dependent, the line that imports the file.
   const missed = q.type === "breaks" ? q.options.find((o) => o.affected && !weak.picked?.includes(o.id)) : undefined;
   return q.evidence.find((e) => e.file === missed?.chain[0]) ?? q.evidence[0] ?? null;
@@ -430,7 +432,7 @@ export function fallbackRepoReport(components: Component[], answers: RepoAnswer[
 }
 
 /** Overview to detail. */
-const DEPTH: QuestionType[] = ["breaks", "flow", "why", "change", "run"];
+const DEPTH: QuestionType[] = ["breaks", "design", "trace", "impact", "why", "change", "run"];
 export const inOrder = (questions: RepoQuestion[]) => [...questions].sort((a, b) => DEPTH.indexOf(a.type) - DEPTH.indexOf(b.type));
 
 const encodePath = (path: string) => path.split("/").map(encodeURIComponent).join("/");

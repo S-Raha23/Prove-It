@@ -2,7 +2,7 @@
 
 import type { ReactNode } from "react";
 import type { RepoMapData } from "@/lib/prepare";
-import { answerText, githubLink, markText, score, seemsFromOrder, seemsFromPicks, statusOf, type Evidence, type RepoAnswer, type RepoQuestion } from "@/lib/questions";
+import { answerText, codesOf, githubLink, isWritten, markText, score, seemsFromPicks, statusOf, type Evidence, type RepoAnswer, type RepoQuestion } from "@/lib/questions";
 import { Source } from "./Belief";
 import { CodeSheet, StatusTag } from "./CodeSheet";
 import { Verdict } from "./Verdict";
@@ -27,24 +27,34 @@ export function GitHubLink({ map, at }: { map: RepoMapData; at: Pick<Evidence, "
   );
 }
 
-/** A piece of a real file with its name and line numbers. */
-export function CodePicture({ question, answered, className }: { question: RepoQuestion & { type: "change" | "why" | "run" }; answered: boolean; className?: string }) {
-  const { code } = question;
-  const edit = question.type === "change" ? question.edit : null;
-  const lines = edit ? code.lines.map((l, i) => (code.start + i === edit.line ? edit.after : l)) : code.lines;
+/** The real code a question is about, with file names and line numbers. One sheet for each place. */
+export function CodePicture({ question: q, answered, tall = false }: { question: Exclude<RepoQuestion, { type: "breaks" }>; answered: boolean; tall?: boolean }) {
+  const codes = codesOf(q);
+  const edit = q.type === "change" ? q.edit : null;
+  const many = codes.length > 1;
   return (
-    <figure className="min-w-0 bg-paper">
-      <figcaption className="mb-1 break-all font-mono text-xs sm:text-sm">{code.file}</figcaption>
-      <CodeSheet
-        source={lines.join("\n")}
-        first={code.start}
-        label={`Code from ${code.file}`}
-        startAt={question.type === "why" ? question.evidence[0].start : undefined}
-        change={edit && answered ? { id: edit.line, line: edit.line, before: edit.before.trim(), after: edit.after.trim() } : undefined}
-        marked={answered && question.type === "why" ? question.evidence[0] : undefined}
-        className={className}
-      />
-    </figure>
+    <div className={`space-y-4 ${tall && many ? "md:max-h-[calc(100dvh-5rem)] md:overflow-y-auto md:pr-1" : ""}`}>
+      {codes.map((code, i) => {
+        const lines = edit ? code.lines.map((l, n) => (code.start + n === edit.line ? edit.after : l)) : code.lines;
+        const quote = edit ? undefined : q.evidence.find((e) => e.file === code.file && e.start >= code.start && e.end < code.start + code.lines.length);
+        return (
+          <figure key={`${code.file}:${code.start}`} className="min-w-0 bg-paper">
+            <figcaption className="mb-1 break-all font-mono text-xs sm:text-sm">
+              {many && <span className="mr-2 font-bold">{i + 1}/{codes.length}</span>}
+              {code.file}
+            </figcaption>
+            <CodeSheet
+              source={lines.join("\n")}
+              first={code.start}
+              label={`Code from ${code.file}`}
+              change={edit && answered ? { id: edit.line, line: edit.line, before: edit.before.trim(), after: edit.after.trim() } : undefined}
+              marked={answered ? quote : undefined}
+              className={!tall ? "max-h-80" : many ? "max-h-[38dvh]" : "max-h-[45dvh] md:max-h-[calc(100dvh-6rem)]"}
+            />
+          </figure>
+        );
+      })}
+    </div>
   );
 }
 
@@ -69,7 +79,6 @@ function idea(a: RepoAnswer): string | null {
   const { question: q } = a;
   if (a.skipped) return null;
   if (q.type === "breaks") return seemsFromPicks(q.options, a.picked ?? []);
-  if (q.type === "flow") return seemsFromOrder(q.steps, a.order ?? []);
   return a.seems ?? null;
 }
 
@@ -82,10 +91,10 @@ function Comparison({ map, answer: a }: { map: RepoMapData; answer: RepoAnswer }
       <Column title="What the code does">
         {isAi && <Source of="ai" />}
         <p className={plain}><Prose>{q.answer}</Prose></p>
-        {q.type !== "flow" && q.evidence.slice(0, 3).map((e) => <p key={`${e.file}:${e.start}`}><GitHubLink map={map} at={e} /></p>)}
+        {q.evidence.slice(0, 3).map((e) => <p key={`${e.file}:${e.start}`}><GitHubLink map={map} at={e} /></p>)}
       </Column>
       <Column title="What you seem to think it does">
-        {(q.type === "why" || q.type === "change") && thought && <Source of="ai" />}
+        {isWritten(q) && thought && <Source of="ai" />}
         <p className={plain}>{thought ? <Prose>{thought}</Prose> : (a.skipped ? "You said you weren't sure, so there's nothing to compare yet." : "Your answer didn't show a clear idea of this yet.")}</p>
       </Column>
     </section>
@@ -105,7 +114,7 @@ function Decision({ answer: a }: { answer: RepoAnswer }) {
     );
   return (
     <div className="space-y-2">
-      {!(a.skipped && (type === "why" || type === "change")) && <Source of={type === "breaks" ? "graph" : type === "run" ? "run" : "lines"} />}
+      {!(a.skipped && isWritten(a.question)) && <Source of={type === "breaks" ? "graph" : type === "run" ? "run" : "lines"} />}
       <p className="flex flex-wrap items-center gap-2">
         <span className={`px-2 py-0.5 bg-${statusOf(s)}`}><StatusTag status={statusOf(s)} /></span>
         <span className="font-semibold">{words}</span>
@@ -128,7 +137,7 @@ export function AnswerReview({ map, answer: a, showAnswer = false }: { map: Repo
   const weak = a.mark !== 2;
   return (
     <div className="space-y-4">
-      {showAnswer && q.type !== "breaks" && <p className={`whitespace-pre-line ${plain}`}><span className="font-semibold">You answered:</span> {q.type === "flow" ? "\n" : ""}{answerText(a)}</p>}
+      {showAnswer && q.type !== "breaks" && <p className={`whitespace-pre-line ${plain}`}><span className="font-semibold">You answered:</span> {answerText(a)}</p>}
       <Decision answer={a} />
       {a.feedback && (
         <div className="space-y-2 border-l-4 border-ink pl-3">
@@ -160,20 +169,6 @@ export function AnswerReview({ map, answer: a, showAnswer = false }: { map: Repo
           })}
         </ul>
       )}
-      {q.type === "flow" && (
-        <div className="space-y-2">
-          <p className="font-semibold">The order in the code</p>
-          <ol className="list-decimal space-y-2 pl-6">
-            {q.steps.map((s) => (
-              <li key={s.text} className={plain}>
-                {s.text}
-                <br />
-                <GitHubLink map={map} at={s.evidence} />
-              </li>
-            ))}
-          </ol>
-        </div>
-      )}
       {q.type === "change" && (
         <dl className="grid divide-y divide-rule border border-rule">
           {([["The real line", q.edit.before], ["The line you saw, edited by AI", q.edit.after]] as const).map(([title, line]) => (
@@ -184,7 +179,7 @@ export function AnswerReview({ map, answer: a, showAnswer = false }: { map: Repo
           ))}
         </dl>
       )}
-      {!weak && q.type !== "breaks" && q.type !== "flow" && <GitHubLink map={map} at={q.evidence[0]} />}
+      {!weak && q.type !== "breaks" && q.evidence.map((e) => <p key={`${e.file}:${e.start}`}><GitHubLink map={map} at={e} /></p>)}
     </div>
   );
 }

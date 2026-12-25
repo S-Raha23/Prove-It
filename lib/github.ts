@@ -1,6 +1,7 @@
 // Reads a public repo straight from GitHub in the visitor's browser. Nothing here touches our server.
+import { findEntries, findUnread, type Entry, type Unread } from "./flow";
 import {
-  MAX_FILES, importGraph, importTargets, languageOf, looksGenerated, outline, selectFiles,
+  MAX_FILES, importGraph, importTargets, isManifest, isTsConfig, languageOf, looksGenerated, outline, selectFiles,
   type Edge, type Outline, type TreeFile,
 } from "./repo";
 
@@ -25,7 +26,11 @@ export type RepoScan = {
   codeFiles: number;
   /** Indexes of outlines that import repo files we didn't read. */
   openEnded: number[];
-  /** README and tsconfig files that were read as well. */
+  /** Where the program or library starts. */
+  entries: Entry[];
+  /** Files that matter to the ones we read, but that we didn't read. */
+  unread: Unread[];
+  /** README, tsconfig and package files that were read as well. */
   extraFiles: string[];
   skipped: Record<string, number>;
   failed: number;
@@ -139,7 +144,7 @@ export async function scanRepo(url: string, onProgress: (p: Progress) => void, s
     };
     await Promise.all(Array.from({ length: AT_ONCE }, worker));
   };
-  const configFiles = () => new Map([...contents].filter(([p]) => p.endsWith(".json")));
+  const configFiles = () => new Map([...contents].filter(([p]) => isTsConfig(p)));
 
   // Round one reads the best-ranked files. If more can be read, round two favours what those import.
   await readAll(first.read, Math.min(MAX_FILES, first.codeFiles + first.read.filter((f) => !languageOf(f.path)).length));
@@ -163,14 +168,19 @@ export async function scanRepo(url: string, onProgress: (p: Progress) => void, s
   const extraFiles = [...contents.keys()].filter((p) => !languageOf(p));
   const known = new Set(code.map((f) => f.path));
   const targets = importTargets(code, all, configFiles(), true);
+  const outlines = code.map((f) => outline(f.path, f.content));
+  const edges = importGraph(code, all, configFiles());
+  const manifests = new Map([...contents].filter(([p]) => isManifest(p)));
   return {
     name: info.full_name,
     branch: ref,
     commit,
     description: info.description ?? "",
     readme: contents.get(extraFiles.find((p) => /^readme/i.test(p)) ?? "") ?? "",
-    outlines: code.map((f) => outline(f.path, f.content)),
-    edges: importGraph(code, all, configFiles()),
+    outlines,
+    edges,
+    entries: findEntries({ outlines, edges, sources: new Map(code.map((f) => [f.path, f.content])), manifests, all }),
+    unread: findUnread(files, outlines, importTargets(code, all, configFiles())),
     openEnded: targets.flatMap((t, i) => (t.every((p) => known.has(p) || !languageOf(p)) ? [] : [i])),
     allFiles: files.length,
     codeFiles: codeFiles - generated,

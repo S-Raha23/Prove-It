@@ -2,12 +2,12 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { RepoMapData } from "@/lib/prepare";
-import { TYPE_NAME, componentStatus, fallbackRepoReport, rereadFirst, type RepoAnswer, type RepoReport } from "@/lib/questions";
-import { componentLinks } from "@/lib/repo";
+import { TYPE_NAME, componentStatus, fallbackRepoReport, fileStatus, filesOf, rereadFirst, type RepoAnswer, type RepoReport } from "@/lib/questions";
 import { DISCLAIMER } from "@/lib/viva";
 import { RunLabel, Source } from "./Belief";
 import { RepoMap } from "./RepoMap";
 import { AnswerReview, CodePicture, GitHubLink, Prose, SavedNote } from "./RepoReview";
+import { Path } from "./RepoTrace";
 import { Waiting } from "./Waiting";
 
 type Props = {
@@ -24,13 +24,13 @@ export function RepoResult({ map, answers, report: written, onRetry, onNewRepo }
   const [selected, setSelected] = useState<string | null>(null);
   const title = useRef<HTMLHeadingElement>(null);
   const detail = useRef<HTMLHeadingElement>(null);
-  const links = useMemo(() => componentLinks(components, scan.outlines, scan.edges), [components, scan]);
   const status = useMemo(() => componentStatus(components, answers), [components, answers]);
+  const files = useMemo(() => fileStatus(answers), [answers]);
   const tested = components.filter((c) => status[c.id] !== "untested").length;
   const report = written ?? fallbackRepoReport(components, answers);
   const reread = rereadFirst(answers);
   const open = components.find((c) => c.id === selected);
-  const about = answers.filter((a) => a.question.component === selected);
+  const about = answers.filter((a) => a.question.component === selected || filesOf(a.question).includes(selected ?? ""));
 
   useEffect(() => {
     window.scrollTo(0, 0);
@@ -40,7 +40,7 @@ export function RepoResult({ map, answers, report: written, onRetry, onNewRepo }
 
   return (
     <RunLabel value="Verified by running it">
-      <main className="mx-auto w-full max-w-6xl px-4 pb-10 pt-4 sm:pt-8">
+      <main className="mx-auto w-full max-w-[100rem] px-4 pb-10 pt-4 sm:pt-8">
         <p className="font-display text-lg font-bold text-pen">Prove It</p>
         <h1 ref={title} tabIndex={-1} className="break-words font-display text-3xl font-bold outline-none sm:text-5xl">
           What you understand in {scan.name}
@@ -51,31 +51,29 @@ export function RepoResult({ map, answers, report: written, onRetry, onNewRepo }
           {scan.codeFiles.toLocaleString("en")} code files read
         </p>
 
-        <div className="mt-6 grid items-start gap-6 lg:grid-cols-[3fr_2fr] lg:gap-8">
+        <div className="mt-6 grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_24rem] lg:gap-8">
           <div className="min-w-0">
-            <RepoMap components={components} links={links} status={status} selected={selected} onSelect={(id) => setSelected(selected === id ? null : id)} />
-            <p className="mt-3 text-sm">Choose a component to see its question, your answer and the code. An arrow means “imports from”.</p>
+            <RepoMap map={map} status={{ parts: status, files }} selected={selected} onSelect={(id) => setSelected(selected === id ? null : id)} />
+            <p className="mt-3 text-sm">Choose a file or a part to see its questions, your answers and the code. Coloured files are the ones a question was about. Arrows run from a file to one it imports.</p>
           </div>
 
           <div className="min-w-0 space-y-6">
-            {open && (
+            {selected && (
               <section aria-labelledby="part" className="space-y-5 border-2 border-ink p-4">
                 <div className="flex items-baseline justify-between gap-4">
-                  <h2 id="part" key={open.id} ref={detail} tabIndex={-1} className="min-w-0 scroll-mt-4 break-words font-display text-xl font-bold outline-none">
-                    {open.name}
+                  <h2 id="part" key={selected} ref={detail} tabIndex={-1} className={`min-w-0 scroll-mt-4 font-bold outline-none ${open ? "break-words font-display text-xl" : "font-mono text-base [overflow-wrap:anywhere]"}`}>
+                    {open ? open.name : <Path>{selected}</Path>}
                   </h2>
                   <button type="button" onClick={() => { setSelected(null); title.current?.focus(); }} className="min-h-11 px-2 underline">Close</button>
                 </div>
-                <p className="break-words">{open.purpose}</p>
-                {!about.length && <p>No question was about this component, so nothing is known about it yet.</p>}
+                {open && <p className="break-words">{open.purpose}</p>}
+                {!about.length && <p>No question was about this {open ? "component" : "file"}, so nothing is known about it yet.</p>}
                 {about.map((a) => (
                   <div key={a.question.id} className="space-y-4 border-t border-rule pt-4">
                     <p className="text-sm font-bold">{TYPE_NAME[a.question.type]}</p>
                     <p className="break-words font-semibold"><Prose>{a.question.question}</Prose></p>
                     <AnswerReview map={map} answer={a} showAnswer />
-                    {(a.question.type === "why" || a.question.type === "change" || a.question.type === "run") && (
-                      <CodePicture question={a.question} answered className="max-h-96" />
-                    )}
+                    {a.question.type !== "breaks" && <CodePicture question={a.question} answered />}
                     {a.question.type === "breaks" && (
                       <pre tabIndex={0} aria-label="The import lines" className="overflow-x-auto border border-rule p-3 font-mono text-xs">
                         {a.question.evidence.map((e) => `${e.file}:${e.start}\n${e.quote}`).join("\n\n")}

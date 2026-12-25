@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { importGraph, outline } from "../lib/repo.ts";
 import {
   breaksCandidates, breaksQuestion, checkEvidence, componentStatus, excerpt, githubLink, importStatement, locate, makeEdit,
-  markBreaks, markOrder, pythonFunctions, rereadFirst, seemsFromPicks, shuffle, stepsInOrder,
+  fileStatus, markBreaks, pythonFunctions, relevantCodes, rereadFirst, seemsFromPicks,
 } from "../lib/questions.ts";
 
 const code = ["function a() {", "  if (x > 1) {", "    return x;", "  }", "}", "", "function b() {", "    return x;", "}"];
@@ -59,7 +59,7 @@ const graph = {
   components: [["core", "src/core.ts"], ["helper", "src/helper.ts"], ["api", "src/api.ts"], ["ui", "src/ui.ts"], ["log", "src/log.ts"], ["tests", "test/core.test.ts"]].map(([id, file]) => ({ id, name: id, purpose: "", files: [file] })),
 };
 
-test("What breaks? follows the import graph, with import lines as evidence", () => {
+test("What depends on it? follows the import graph, with import lines as evidence", () => {
   const pick = breaksCandidates(graph).find((c) => graph.outlines[c.target].path === "src/core.ts");
   assert.deepEqual(pick.options.map((o) => [o.id, o.affected]), [["api", true], ["helper", false], ["log", false], ["ui", true]]);
   const q = breaksQuestion(pick, graph.outlines, files, all, new Map());
@@ -78,17 +78,6 @@ test("What breaks? follows the import graph, with import lines as evidence", () 
   assert.equal(markBreaks(q.options, ["helper"]), 0);
   assert.equal(markBreaks(q.options, ["api", "helper", "log", "ui"]), 0, "ticking everything earns nothing");
   assert.match(seemsFromPicks(q.options, ["helper", "api"]), /reaches helper.*ui doesn't depend/);
-});
-
-test("marks an order, and never credits the one first shown", () => {
-  assert.equal(markOrder([0, 1, 2, 3]), 2);
-  assert.equal(markOrder([0, 2, 1, 3]), 1);
-  assert.equal(markOrder([1, 0, 3, 2]), 0);
-  for (let i = 0; i < 10; i++) assert.equal(markOrder(shuffle(i)), 0);
-  const step = (start) => ({ text: "x", evidence: { file: "a", start, end: start, quote: "" } });
-  const one = [{ file: "a", start: 1, lines: Array(20).fill("") }];
-  assert.ok(stepsInOrder([step(2), step(5)], one));
-  assert.ok(!stepsInOrder([step(5), step(2)], one));
 });
 
 test("finds Python functions that could run alone, at their real line numbers", () => {
@@ -130,12 +119,21 @@ class A:
   assert.ok(found[0].inputs.every((i) => i.startsWith('"')));
 });
 
+test("shows only code that a question quotes or names", () => {
+  const part = (file, line) => ({ file, start: 1, lines: ["  // note", line, "  x"] });
+  const codes = [part("a.ts", "\tasync #retry(): Promise<void> {"), part("b.py", "def push(ctx):"), part("c.py", "class Box:"), part("d.ts", "export const go = () => {")];
+  const kept = relevantCodes(codes, { question: "Why does `#retry` call `go(1)`?", answer: "Because.", evidence: [{ file: "c.py", start: 2, end: 2, quote: "class Box:" }] });
+  assert.deepEqual(kept.map((c) => c.file), ["a.ts", "c.py", "d.ts"]);
+});
+
 test("colours components and picks the file to reread", () => {
   const evidence = [{ file: "src/a b.ts", start: 3, end: 5, quote: "" }];
   const answer = (component, mark, extra = {}) => ({ question: { type: "why", component, evidence }, skipped: false, mark, ...extra });
   const parts = ["a", "b", "c", "d"].map((id) => ({ id, name: id, purpose: "", files: [] }));
   assert.deepEqual(componentStatus(parts, [answer("a", 2), answer("b", 1), answer("c", 0), answer("d", null)]), { a: "proven", b: "shaky", c: "gap", d: "untested" });
   assert.equal(componentStatus(parts, [{ question: { type: "run", component: "a", evidence }, mark: null, attempt: { correct: true, reasoning: 0 } }]).a, "shaky");
+  const about = (files, mark) => ({ question: { type: "trace", codes: [], evidence: files.map((file) => ({ file, start: 1, end: 1, quote: "" })) }, mark });
+  assert.deepEqual(fileStatus([about(["x", "y"], 2), about(["y"], 0), about(["z"], null)]), { x: "proven", y: "shaky" });
   assert.equal(rereadFirst([answer("a", 2)]), null);
   assert.equal(rereadFirst([answer("a", 1), answer("b", 0)]).file, "src/a b.ts");
   assert.equal(githubLink("o/r", "abc", evidence[0]), "https://github.com/o/r/blob/abc/src/a%20b.ts#L3-L5");

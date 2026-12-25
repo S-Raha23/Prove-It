@@ -23,5 +23,5 @@ Next.js App Router, TypeScript strict, Tailwind, Pyodide 314.0.8 in a Web Worker
 
 ## Verify before saying a stage is done
 1. `npm run build` passes.
-2. `node --test tests/test_repo.mjs tests/test_questions.mjs` and `python -m unittest tests/test_engine.py` pass (use `python3` or `py` if needed).
+2. `node --test tests/*.mjs` and `python -m unittest tests/test_engine.py` pass (use `python3` or `py` if needed).
 3. Run the app and try the actual flow. Say plainly what you could not check.

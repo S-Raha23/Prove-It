@@ -63,7 +63,7 @@ A URL field, one example button and a **Scan** button. Accept `github.com/owner/
 - Repo info and the recursive file tree come from `api.github.com`, contents from `raw.githubusercontent.com`. Both allow browser requests. The branch is first resolved to a commit, and everything is read at that commit, so later links point at the same lines. This uses each visitor's own GitHub limit (three lookups a scan) and needs no token.
 - Clear messages for: not found or private, rate limited (with the reset time), empty repo, no supported code. If GitHub marks the tree as truncated, say so and map the part it sent.
 - Skip dependencies, build output, lock files, generated or minified files, binaries, anything over 100 KB, and any file that may hold secrets (`.env*`, keys, credentials).
-- Rank files so big repos work: entry points, routes, core source folders and README first; tests, config and styles last. Read at most 80 files and 1 MB in total, 8 at a time, with visible progress. A repo that doesn't fit is read in two rounds: the best-ranked files first, then the files those import most. The README and any `tsconfig` or `jsconfig` files (needed to resolve aliases) count towards the 80.
+- Rank files so big repos work: entry points, routes, core source folders and README first; tests, config and styles last. Read at most 80 files and 1 MB in total, 8 at a time, with visible progress. A repo that doesn't fit is read in two rounds: the best-ranked files first, then the files those import most. The README, any `tsconfig` or `jsconfig` files (needed to resolve aliases) and up to 4 package files (needed to find entry points) count towards the 80.
 - Always show honest coverage, such as "Read 80 of 1,240 code files, chosen by importance".
 
 ### Understanding it (plain code, not AI)
@@ -71,39 +71,49 @@ A URL field, one example button and a **Scan** button. Accept `github.com/owner/
 - AI only names and groups files. It never decides which files exist or which files import which.
 
 ### The map
-- Components as a clean SVG diagram. An arrow means "imports from" and comes only from the real import graph, never from AI. Clicking a component lists its files. On a phone, components stack vertically.
+A technical picture of how the code connects, from where it starts to the files everything relies on. Everything on it except the names of the parts comes from plain code.
+- **Entry points** are in the first column, each with the reason: a package entry, command or start script in `package.json`, `pyproject.toml` or `setup.cfg`; a `__main__` block or main function; code that starts a server or mounts an app; a route file; a Python package's public API. Only if there are none, files that nothing imports.
+- **Files** are boxes inside the frame of their component. Each shows its name, its functions and classes, and how many files import it. A bar on its edge grows with that number. Arrows run left to right, from the importing file to the imported one.
+- **No clutter.** At first each file has at most one incoming arrow, from the nearest file to its left that imports it (or, failing that, one above it), so the arrows form a tree. About 26 files at most are drawn, the most used first; the rest of a component is a "+N more" row. Tests, examples, docs and tooling are left off the drawing and counted below it. Nothing is hidden without saying so.
+- **Click a file to trace it.** All its direct imports (solid) and importers (dashed) are drawn and everything else fades. The panel lists both, how many files a change there can reach, and its functions with links to their lines on GitHub. Clicking a component lists all its files.
+- **Unread files** that matter (over 100 KB, or imported but not chosen) are drawn dashed and marked "not read".
+- On a phone the frames stack with no arrows. Tapping a file marks the files it imports and the files that import it, in words.
 - Files the AI left out are listed as not placed, never hidden.
 - All repo text is untrusted: delimit it in prompts, never follow instructions in it, and render it as text.
 - Button: **Start my viva**. Questions are prepared while the map is on screen.
 
 ### The questions
-Up to 5, spread across components, from overview to detail. Never trivia such as names, versions or line counts. Every question is something the author ought to know. Use at least three types where the repo allows; skip any that don't suit it.
+Up to 5, for a developer who should know this code: both how it behaves and why it is designed that way. Each names real functions and a concrete situation. Never trivia such as names, versions or line counts. Use at least three types where the repo allows; skip any that don't suit it.
 
 | Type | What it asks | Right answer comes from | Label |
 |---|---|---|---|
-| What breaks? | If this file changed, which parts are affected? Tick all that apply | the import graph | Verified from the import graph |
-| Follow the flow | Put 4 real steps of a feature in order | AI, citing a checked line for each step | Marked by AI against these lines |
+| Architecture | Why responsibilities are split between these functions or files as they are, and what the obvious alternative would cost | AI, against the quoted lines | Marked by AI against these lines |
+| Trace the call | Follow one concrete input or state through functions in different places. What comes out, or where does it stop? | AI, against the quoted lines | Marked by AI against these lines |
+| What breaks? | If this function behaved differently in one stated way, which caller goes wrong, and how? | AI, against the quoted lines | Marked by AI against these lines |
+| Design decision | One decision visible in one function, against a named alternative | AI, against the quoted lines | Marked by AI against these lines |
 | Spot the change | A real snippet with one line edited by AI. What would go wrong? | AI, with the original line held by us | Marked by AI against these lines |
-| Why is it built this way? | An open question about a decision in the code | AI, against the quoted lines | Marked by AI against these lines |
 | Run it | One question from the existing engine on a small, self-contained Python function, belief feature included | running it | Verified by running it |
+| What depends on it? | If this file changed, which others are affected? Tick all that apply. Only when AI can't fill the viva | the import graph | Verified from the import graph |
 
-- **Evidence.** Every question carries file, start line, end line and an exact quote. Plain code confirms that the quote is in that file, and corrects the line numbers if only they are off. A question that fails is dropped. AI writes one spare, and a replacement is requested once if there still aren't enough or a whole type would be lost. Show fewer than 5 rather than an unverified one.
-- **More checks in plain code.** A flow's steps come from at least two functions, and steps in the same function follow its line order. An edit changes exactly one line of real code, not a comment.
-- **Imports.** "What breaks?" ignores type-only imports, tests and examples. A part is offered as "not affected" only if its import chain stays within the files we read.
-- **Without AI** the viva uses only "What breaks?" and "Run it", and says so.
+- **Real calls.** Plain code lists which function calls which, by matching names along real imports and inside each file. "Trace the call" and "What breaks?" are asked only about functions joined by such calls.
+- **Evidence.** Every question carries file, start line, end line and an exact quote. Plain code confirms that the quote is in that file, and corrects the line numbers if only they are off. Quotes that fail are removed, and a question without enough real quotes is dropped. AI writes one or two spares, and a replacement is requested once if there still aren't enough. Show fewer than 5 rather than an unverified one.
+- **More checks in plain code.** "Trace the call" and "What breaks?" need quotes from at least two functions. Every written question must name something that is in the code shown. An edit changes exactly one line of real code, not a comment.
+- **Imports.** "What depends on it?" ignores type-only imports, tests and examples. A part is offered as "not affected" only if its import chain stays within the files we read.
+- **Without AI** the viva uses only "What depends on it?" and "Run it", and says so.
 
 ### Asking
-- Every question has a picture: the map with the relevant components highlighted, or the code with its file name and line numbers. The highlight never reveals the answer: "What breaks?" hides the arrows, "Follow the flow" hides line numbers, and "Spot the change" doesn't mark the line, until the answer is in.
+- Every question has a picture: all the code it is about, with file names and line numbers, or the map for "What depends on it?". Nothing reveals the answer: the map hides its arrows, and the code doesn't mark the changed line or the quoted ones, until the answer is in.
 - "I'm not sure" skips a question. It counts as 0.
 - Written answers follow the rules of `/api/judge`: 0 to 2, an exact quote from the student, one sentence of feedback and one follow-up at most, which can raise the mark by 1.
-- "What breaks?" and "Follow the flow" are marked by plain code: exact is 2, one slip is 1 (one wrong tick, or one pair of neighbours swapped), anything else 0.
+- "What depends on it?" is marked by plain code: exact is 2, one wrong tick is 1, anything else 0.
 - After a wrong or vague answer (and its follow-up), show "What the code does" beside "What you seem to think it does", with a link to the exact lines on GitHub at the scanned commit.
 - After such an answer AI picks which remaining question comes next, to probe that weakness. If it can't within a few seconds, keep the normal order.
 
 ### Repo result
 - The map is the hero. Each component is Proven, Shaky, Gap or Not tested, with the same colours, icons, words and thresholds as the heatmap. A question counts for one component. An answer AI couldn't mark leaves it Not tested.
 - Coverage: components tested, and code files read out of the total.
-- Click a component to see its questions, your answers and the code.
+- Each file a question was about takes the colour of its answers; the other files stay grey.
+- Click a file or a component to see its questions, your answers and the code.
 - What you understand, what you seem to misunderstand, and the first file to reread (the file behind the lowest mark, chosen by plain code).
 
 ## Engine contract
@@ -134,7 +144,7 @@ All server-side POST, calling the OpenAI Responses API (`{LLM_BASE_URL}/response
 | belief | the engine finds that no Luna candidate gives the student's answer. This is the second attempt; there is no third |
 | repo-map | fewer than 4 valid components, or over 30% of its file paths don't exist. Accept fewer components for very small repos |
 | repo-questions, choose | fewer usable places than asked for |
-| repo-questions, write | too few questions pass the evidence check, or a type is lost. Ask Terra once, only for the missing ones, saying why they failed, and keep the ones that passed |
+| repo-questions, write | too few questions pass the evidence check. Ask Terra once, only for the missing ones, saying why they failed, and keep the ones that passed |
 | repo-judge | the evidence quote isn't in the student's text |
 | repo-next | the pick isn't one of the remaining questions |
 
@@ -169,12 +179,12 @@ Fallback: the normal follow-up.
 Fallback: group files by folder.
 
 **POST /api/repo-questions**, called twice:
-- `{step: "choose", files, components: [{name, purpose, files: number[]}], hubs: number[], want}` → `{ok, places: [{type, component, focus, spots: [{file, line}]}], hub}`. From the map and outlines only. `hubs` are files that suit "What breaks?", found by plain code; AI picks the one worth asking about.
-- `{step: "write", repo, summary, need, places: [{type, component, focus, excerpts: [{file, start, code}]}]}` → `{ok, questions: [{place, question, answer, evidence, edit?, steps?}]}`. Gets the real code from those places, at most 60 lines each, never the whole repo.
+- `{step: "choose", files, components: [{name, purpose, files: number[]}], calls: [fromFile, fromLine, toFile, toLine][], want}` → `{ok, places: [{type, component, focus, spots: [{file, line}]}]}`. From the map, outlines and calls only.
+- `{step: "write", repo, summary, need, places: [{type, component, focus, excerpts: [{file, start, code}]}]}` → `{ok, questions: [{place, question, answer, evidence[], edit?}]}`. Gets the real code from those places, at most 60 lines each, never the whole repo. The browser splits the places over two requests at once, to halve the wait.
 - Both have `maxDuration` 60. Every question is checked on the server against the excerpt and again in the browser against the whole file.
 Fallback: the questions that need no AI.
 
-**POST /api/repo-judge** `{type, question, code, changed?, reference, reason, followUpQuestion?, followUpAnswer?}` → the `/api/judge` reply plus `seems: string|null`, the idea the answer seems to show. The code outranks the reference answer. Fallback: `reasoning: null`, and show the reference answer unmarked.
+**POST /api/repo-judge** `{type, question, code (every excerpt), changed?, reference, reason, followUpQuestion?, followUpAnswer?}` → the `/api/judge` reply plus `seems: string|null`, the idea the answer seems to show. The code outranks the reference answer. Fallback: `reasoning: null`, and show the reference answer unmarked.
 
 **POST /api/repo-next** `{weakness, remaining: [{type, component, question}]}` → `{ok, next}`. Fallback: the normal order.
 
@@ -193,9 +203,9 @@ Idea: an oral exam marked by hand. The code is the answer sheet; the examiner's 
 - Works at 360 px wide: code above, question below. Every control works by keyboard with visible focus. Status is never colour alone. Announce the reveal with `aria-live`.
 
 ## Honest limits (README and submission)
-- In the repo viva, plain code proves that each quoted line exists, not that AI's question about it is a good one. Flow orders and written answers are AI's reading of the lines shown.
-- "What breaks?" follows imports between the files read. A part can also depend on a file in ways imports don't show.
-- The repo map covers only the files read, at most 80. Import arrows cover JavaScript, TypeScript and Python, and miss imports built at run time or between packages of a monorepo by package name.
+- In the repo viva, plain code proves that each quoted line exists, not that AI's question about it is a good one. Written answers are marked by AI's reading of the lines shown.
+- The map and "What depends on it?" follow imports between the files read, not what happens at run time. Calls between functions are matched by name, so a few may be missed. A part can also depend on a file in ways imports don't show.
+- The repo map covers only the files read, at most 80. It draws the most used of those and counts the rest. Import arrows cover JavaScript, TypeScript and Python, and miss imports built at run time or between packages of a monorepo by package name.
 - Python functions with small, literal inputs and outputs only.
 - Someone can still ask another AI for the answers. It works best for self-practice or supervised vivas.
 - Marking runs partly in the browser, so results are not tamper-proof.

@@ -1,7 +1,8 @@
 // Browser side of the AI routes. Every failure becomes null, so callers use their fallback.
 import type { BeliefCandidate, FunctionInfo, Question } from "./engine";
+import type { Call } from "./flow";
 import type { Component, MapRequest } from "./repo";
-import { TYPE_NAME, answerText, markText, nameOf, type Code, type Evidence, type RepoAnswer, type RepoQuestion, type RepoReport, type Step } from "./questions";
+import { TYPE_NAME, answerText, markText, codesOf, nameOf, type Code, type Evidence, type RepoAnswer, type RepoQuestion, type RepoReport, type WrittenQuestion, type WrittenType } from "./questions";
 import { outcome, predicted, type Attempt, type Report } from "./viva";
 
 const WAIT_MS = 22_000; // the server allows 8 seconds for the main model and 12 for the fallback
@@ -98,13 +99,13 @@ export function writeReport(source: string, attempts: Attempt[]) {
 
 // ---------- the repo viva ----------
 
-export type Place = { type: "flow" | "change" | "why"; component: number; focus: string; spots: { file: number; line: number }[] };
+export type Place = { type: WrittenType; component: number; focus: string; spots: { file: number; line: number }[] };
 
-export function choosePlaces(files: MapRequest["files"], components: Component[], hubs: number[], want: number) {
+export function choosePlaces(files: MapRequest["files"], components: Component[], calls: Call[], want: number) {
   const index = new Map(files.map((f, i) => [f.path, i]));
-  return post<{ places: Place[]; hub: number | null }>(
+  return post<{ places: Place[] }>(
     "/api/repo-questions",
-    { step: "choose", files, components: components.map(({ name, purpose, files: list }) => ({ name, purpose, files: list.map((f) => index.get(f)) })), hubs, want },
+    { step: "choose", files, components: components.map(({ name, purpose, files: list }) => ({ name, purpose, files: list.map((f) => index.get(f)) })), calls: calls.map((c) => [c.from, c.fromLine, c.to, c.toLine]), want },
     QUESTIONS_WAIT_MS,
   );
 }
@@ -113,9 +114,8 @@ export type Written = {
   place: number;
   question: string;
   answer: string;
-  evidence: Evidence;
+  evidence: Evidence[];
   edit?: { line: number; replacement: string };
-  steps?: Step[];
 };
 
 export function writeQuestions(repo: string, summary: string, places: { type: string; component: string; focus: string; excerpts: Code[] }[], need: number) {
@@ -126,11 +126,11 @@ export function writeQuestions(repo: string, summary: string, places: { type: st
   );
 }
 
-export function judgeWritten(q: RepoQuestion & { type: "change" | "why" }, reason: string, followUp?: { question: string; answer: string }) {
+export function judgeWritten(q: WrittenQuestion, reason: string, followUp?: { question: string; answer: string }) {
   return post<Judgement & { seems: string | null }>("/api/repo-judge", {
     type: q.type,
     question: q.question,
-    code: `${q.code.file}\n${q.code.lines.map((l, i) => `${q.code.start + i}| ${l}`).join("\n")}`,
+    code: codesOf(q).map((c) => `${c.file}\n${c.lines.map((l, i) => `${c.start + i}| ${l}`).join("\n")}`).join("\n\n"),
     ...(q.type === "change" && { changed: q.edit }),
     reference: q.answer,
     reason,

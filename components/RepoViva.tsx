@@ -1,10 +1,9 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { judgeWritten, pickNext } from "@/lib/ask";
 import type { RepoMapData } from "@/lib/prepare";
-import { TYPE_NAME, isWeak, markBreaks, markOrder, nameOf, type RepoAnswer, type RepoQuestion } from "@/lib/questions";
-import { componentLinks } from "@/lib/repo";
+import { TYPE_NAME, filesOf, isWeak, isWritten, markBreaks, nameOf, type RepoAnswer, type RepoQuestion } from "@/lib/questions";
 import { isUnsure, raiseMark } from "@/lib/viva";
 import { RunLabel } from "./Belief";
 import { RepoMap } from "./RepoMap";
@@ -103,6 +102,14 @@ export function RepoViva({ map, questions, onFinish }: Props) {
   );
 }
 
+const PLACEHOLDER = {
+  design: "Name what this split protects, and what the alternative would cost",
+  trace: "Follow it from function to function, then say what comes out",
+  impact: "Say what the caller does with it, and what goes wrong",
+  why: "Say what it does and what would happen otherwise",
+  change: "Say what is wrong and what it leads to",
+};
+
 type AskProps = {
   map: RepoMapData;
   question: Exclude<RepoQuestion, { type: "run" }>;
@@ -115,12 +122,10 @@ type AskProps = {
 
 function Ask({ map, question: q, intro, nextLabel, leaving, onWeak, onNext }: AskProps) {
   const [picked, setPicked] = useState<string[]>([]);
-  const [order, setOrder] = useState<number[]>(q.type === "flow" ? q.shown : []);
   const [text, setText] = useState("");
   const [missing, setMissing] = useState("");
   const [marking, setMarking] = useState(false);
   const [answer, setAnswer] = useState<RepoAnswer | null>(null);
-  const [moved, setMoved] = useState("");
   const heading = useRef<HTMLHeadingElement>(null);
   const verdict = useRef<HTMLHeadingElement>(null);
   const field = useRef<HTMLTextAreaElement>(null);
@@ -140,12 +145,11 @@ function Ask({ map, question: q, intro, nextLabel, leaving, onWeak, onNext }: As
     if (marking || answer) return;
     setMissing("");
     const base = { question: q, skipped };
-    if (skipped || ((q.type === "why" || q.type === "change") && isUnsure(text))) return finish({ ...base, skipped: true, mark: 0 });
+    if (skipped || (isWritten(q) && isUnsure(text))) return finish({ ...base, skipped: true, mark: 0 });
     if (q.type === "breaks") {
       if (!picked.length) return setMissing("Tick at least one, or press \"I'm not sure\".");
       return finish({ ...base, picked, mark: markBreaks(q.options, picked) });
     }
-    if (q.type === "flow") return finish({ ...base, order, mark: markOrder(order) });
     const written = text.trim();
     if (written.length < MIN_ANSWER) {
       field.current?.focus();
@@ -165,7 +169,7 @@ function Ask({ map, question: q, intro, nextLabel, leaving, onWeak, onNext }: As
   }
 
   async function answerFollowUp(said: string) {
-    if (!answer?.followUp || !(q.type === "why" || q.type === "change")) return;
+    if (!answer?.followUp || !isWritten(q)) return;
     const asked = answer.followUp;
     setMarking(true);
     const reply = await judgeWritten(q, answer.text!, { question: asked.question, answer: said });
@@ -177,14 +181,6 @@ function Ask({ map, question: q, intro, nextLabel, leaving, onWeak, onNext }: As
       seems: reply ? (reply.seems ?? (reply.reasoning < 2 ? answer.seems : null)) : answer.seems,
       followUp: { ...asked, answer: said, status: reply ? "done" : "unmarked", feedback: reply?.feedback },
     });
-  }
-
-  function move(at: number, by: -1 | 1) {
-    if (q.type !== "flow") return;
-    const next = [...order];
-    [next[at], next[at + by]] = [next[at + by], next[at]];
-    setOrder(next);
-    setMoved(`Moved to position ${at + by + 1}: ${q.steps[order[at]].text}`);
   }
 
   return (
@@ -225,38 +221,7 @@ function Ask({ map, question: q, intro, nextLabel, leaving, onWeak, onNext }: As
                 ))}
               </fieldset>
             )}
-            {q.type === "flow" && (
-              <div>
-                <p id="steps" className="font-semibold">Put these steps in the order they run</p>
-                <ol aria-labelledby="steps" className="mt-2 divide-y divide-rule border-y border-rule">
-                  {order.map((n, i) => (
-                    <li key={n} className="flex items-center gap-3 py-2">
-                      <span className="w-5 shrink-0 text-right font-bold">{i + 1}</span>
-                      <span className="min-w-0 flex-1">
-                        <span className="block break-words">{q.steps[n].text}</span>
-                        <span className="block break-all font-mono text-xs text-ink/75">{q.steps[n].evidence.file}</span>
-                      </span>
-                      <span className="flex shrink-0 flex-col sm:flex-row">
-                        {([[-1, "Up"], [1, "Down"]] as const).map(([by, word]) => (
-                          <button
-                            key={word}
-                            type="button"
-                            disabled={i + by < 0 || i + by >= order.length}
-                            onClick={() => move(i, by)}
-                            aria-label={`Move ${word.toLowerCase()}: ${q.steps[n].text}`}
-                            className="min-h-11 min-w-12 px-2 text-sm underline disabled:no-underline disabled:opacity-40"
-                          >
-                            {word}
-                          </button>
-                        ))}
-                      </span>
-                    </li>
-                  ))}
-                </ol>
-                <p aria-live="polite" className="sr-only">{moved}</p>
-              </div>
-            )}
-            {(q.type === "why" || q.type === "change") && (
+            {isWritten(q) && (
               <div>
                 <label htmlFor="answer" className="font-semibold">Your answer</label>
                 <textarea
@@ -267,7 +232,7 @@ function Ask({ map, question: q, intro, nextLabel, leaving, onWeak, onNext }: As
                   readOnly={marking}
                   rows={4}
                   maxLength={600}
-                  placeholder={q.type === "change" ? "Say what is wrong and what it leads to" : "Say what it does and what would happen otherwise"}
+                  placeholder={PLACEHOLDER[q.type]}
                   className="mt-1 block w-full border border-ink/60 px-3 py-2 text-base placeholder:text-ink/65"
                 />
               </div>
@@ -302,7 +267,7 @@ function Ask({ map, question: q, intro, nextLabel, leaving, onWeak, onNext }: As
             <h2 id="verdict" ref={verdict} tabIndex={-1} className="font-display text-2xl font-bold outline-none">
               {answer.mark === 2 ? "You know this" : answer.mark === 1 ? "Nearly" : answer.mark === null ? "Not marked" : answer.skipped ? "Here is what happens" : "Not what the code does"}
             </h2>
-            <AnswerReview map={map} answer={answer} showAnswer={!answer.skipped && (q.type === "why" || q.type === "change")} />
+            <AnswerReview map={map} answer={answer} showAnswer={!answer.skipped && isWritten(q)} />
             {leaving && <Waiting>Choosing your next question…</Waiting>}
             <button type="button" disabled={leaving} onClick={() => onNext(answer)} className="button-main">{nextLabel}</button>
           </section>
@@ -314,22 +279,14 @@ function Ask({ map, question: q, intro, nextLabel, leaving, onWeak, onNext }: As
 
 /** The map or the code. Nothing here may give the answer away before it is settled. */
 function Picture({ map, question: q, settled }: { map: RepoMapData; question: AskProps["question"]; settled: boolean }) {
-  const { components, scan } = map;
-  const links = useMemo(() => componentLinks(components, scan.outlines, scan.edges), [components, scan]);
-  if (q.type === "why" || q.type === "change") return <CodePicture question={q} answered={settled} className="max-h-[45dvh] md:max-h-[calc(100dvh-6rem)]" />;
-
-  const partOf = (file: string) => components.find((c) => c.files.includes(file))?.id;
-  const affected = q.type === "breaks" && settled ? q.options.filter((o) => o.affected).map((o) => partOf(o.id) ?? o.id) : [];
-  const highlight = q.type === "breaks" ? [q.component, ...affected] : q.steps.map((s) => partOf(s.evidence.file) ?? "");
+  if (q.type !== "breaks") return <CodePicture question={q} answered={settled} tall />;
+  const asked = filesOf(q);
+  const affected = settled ? q.options.filter((o) => o.affected).map((o) => o.chain[0]) : [];
   return (
     <figure>
-      <RepoMap components={components} links={q.type === "breaks" && !settled ? [] : links} highlight={highlight} compactOnPhone />
+      <RepoMap map={map} arrows={settled} highlight={[...asked, ...affected]} selected={settled ? asked[0] : null} compact />
       <figcaption className="mt-2 text-sm">
-        {q.type === "flow"
-          ? "The outlined parts are the ones these steps run through."
-          : settled
-            ? "Outlined: the part with the file, and the parts a change there can reach."
-            : "Outlined: the part with this file. The arrows are hidden, because they'd give the answer away."}
+        {settled ? "Outlined in red: the file, and the ones a change there can reach." : "Outlined in red: the file in the question. The arrows are hidden, because they'd give the answer away."}
       </figcaption>
     </figure>
   );

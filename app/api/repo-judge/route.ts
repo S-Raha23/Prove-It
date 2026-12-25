@@ -1,11 +1,14 @@
 import { MAX_STUDENT_TEXT, UNTRUSTED, askModel, fence, isObject, route, text } from "@/lib/ai";
 import { MARK_PROPERTIES, checkMark, type Judged } from "@/lib/marking";
+import { WRITTEN, type WrittenType } from "@/lib/questions";
 
 export const maxDuration = 30;
 
 const INSTRUCTIONS = `You are a fair, kind examiner in an oral exam about a code repository. The student saw some of its code and answered a question about it. Mark their explanation against the code.
 
 The original code is the truth. The reference answer was written by another examiner: use it as a guide to what matters, but if it conflicts with the code, trust the code. Accept any explanation the code supports, even one the reference doesn't mention.
+In a "trace" question the student follows one case through several functions, and in an "impact" question they say how a change in one function shows up in another. Knowing only the final effect, or only one function's part, is 1: a 2 connects what one function does to what the other then does.
+In a "design" or "why" question they defend a decision. A 2 names a concrete consequence that this code shows. A general virtue, such as "cleaner", "reusable" or "separation of concerns", is at most 1, and 0 if nothing ties it to this code.
 In a "change" question the student saw the edited version and had to say what would go wrong. They don't need to quote the line, but it must be clear that they found the slip and know its effect.
 
 Marks for "reasoning":
@@ -26,9 +29,9 @@ ${UNTRUSTED}`;
 type Reply = Judged & { seems: string | null };
 
 export const POST = route(async (body) => {
-  if (body.type !== "change" && body.type !== "why") return null;
-  const question = text(body.question, 600, 1);
-  const code = text(body.code, 20_000, 1);
+  if (!WRITTEN.includes(body.type as WrittenType)) return null;
+  const question = text(body.question, 700, 1);
+  const code = text(body.code, 45_000, 1);
   const changed = body.type === "change" ? body.changed : null;
   const change = isObject(changed) ? `Line ${Number(changed.line)} really is: ${text(changed.before, 400)}\nThe student was shown: ${text(changed.after, 400)}` : "";
   if (body.type === "change" && !change) return null;
@@ -61,4 +64,4 @@ export const POST = route(async (body) => {
     },
   });
   return answer?.value ?? null;
-});
+}, 60_000);
