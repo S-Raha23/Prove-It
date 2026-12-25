@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { ResultScreen } from "@/components/ResultScreen";
+import { Home } from "@/components/Logo";
 import { MapScreen } from "@/components/MapScreen";
 import { PageScreen } from "@/components/PageScreen";
 import { PageStart } from "@/components/PageStart";
@@ -44,7 +45,8 @@ export default function Page() {
   useEffect(connect, [connect]);
 
   async function finish(viva: Viva, round: number, attempts: Attempt[], heat: Heatmap) {
-    setStage({ name: "result", viva, round, attempts, heat });
+    // Not if they went home while this was being prepared.
+    setStage((now) => (now.name === "viva" && now.viva === viva ? { name: "result", viva, round, attempts, heat } : now));
     const report = await writeReport(viva.source, attempts);
     // Only if this same result is still on screen.
     setStage((now) => (now.name === "result" && now.attempts === attempts ? { ...now, report } : now));
@@ -59,12 +61,20 @@ export default function Page() {
   }
 
   async function finishRepo(map: VivaMap, prepared: Prepared, round: number, answers: RepoAnswer[]) {
-    setStage({ name: "repo-result", map, prepared, round, answers });
+    setStage((now) => (now.name === "repo-viva" && now.map === map ? { name: "repo-result", map, prepared, round, answers } : now));
     const report = await writeRepoReport(map.components, answers);
     setStage((now) => (now.name === "repo-result" && now.answers === answers ? { ...now, report } : now));
   }
 
   const toStart = () => setStage({ name: "start" });
+  const goHome = useCallback(() => {
+    setStage({ name: "start" });
+    setTab("repo");
+    window.scrollTo(0, 0);
+  }, []);
+  return <Home value={goHome}>{screen()}</Home>;
+
+  function screen() {
   if (stage.name === "map") {
     const { map, prepared } = stage;
     const start = () => prepared && setStage({ name: "repo-viva", map, prepared, round: 0 });
@@ -127,4 +137,5 @@ export default function Page() {
       }
     />
   );
+}
 }

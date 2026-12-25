@@ -7,7 +7,7 @@
 **Users:** a student checking themselves before a viva or interview (primary); a teacher watching over their shoulder (secondary).
 
 ## The flow
-One page. No navigation bar, no marketing sections below the fold. The start screen has three tabs: **GitHub repo** (default), **Paste a function** and **Website**. The function viva is steps 1 to 4 below. The other two are described in "Repo viva" and "Website viva".
+One page. The "Prove It" name at the top of every screen goes back to the start. No navigation bar, no marketing sections below the fold. The start screen has three tabs: **GitHub repo** (default), **Paste a function** and **Website**. The function viva is steps 1 to 4 below. The other two are described in "Repo viva" and "Website viva".
 
 ### 1. Start: Paste a function
 - Headline, one sentence on why it matters, one on how it works and what AI does and doesn't decide, and a code editor with line numbers. A plain textarea with a line gutter is enough.
@@ -49,7 +49,7 @@ This is the core of the product. AI proposes one-line edits of the changed progr
 - "Understanding: 72%" and "5 of 7 testable lines checked". Never show a bare score without that coverage.
 - Three short AI sentences: what they understand, the main gap, what to practise next.
 - "What we learned about your thinking" sits beside the heatmap: each matched misconception with its line and status (fixed, confirmed or unclear). Leave it out when nothing matched.
-- Click a tested line to reopen its question, answer and trace.
+- The weakest tested line is open at first. Click a tested line to reopen its question, answer and trace.
 - Buttons: **Try again**, **Use different code**, **Copy result** (plain text).
 - Small print: "This is practice feedback, not proof of who wrote the code. Don't use it alone to grade or accuse anyone."
 
@@ -102,7 +102,7 @@ Up to 5, for a developer who should know this code: both how it behaves and why 
 - **Without AI** the viva uses only "What depends on it?" and "Run it", and says so.
 
 ### Asking
-- Every question has a picture: all the code it is about, with file names and line numbers, or the map for "What depends on it?". Nothing reveals the answer: the map hides its arrows, and the code doesn't mark the changed line or the quoted ones, until the answer is in.
+- Every question has a picture: all the code it is about, with file names and line numbers, or the map for "What depends on it?". Docstrings and leading comments of 3 lines or more start folded, so the logic is in view. Nothing reveals the answer: the map hides its arrows, and the code doesn't mark the changed line or the quoted ones, until the answer is in.
 - "Run it" comes first if there is one: it needs no other context and shows how the product works. The rest go from overview to detail.
 - "I'm not sure" skips a question. It counts as 0.
 - Written answers follow the rules of `/api/judge`: 0 to 2, an exact quote from the student, one sentence of feedback and one follow-up at most, which can raise the mark by 1.
@@ -121,7 +121,7 @@ Up to 5, for a developer who should know this code: both how it behaves and why 
 A viva on one public web page. It reuses the repo viva's screens, marking and result page; there are no new question screens. Sections take the place of components.
 
 ### Start: Website
-A link field and a **Read** button. A link without a scheme gets `https://`. Under it: our server reads the page, its text and your answers go to an AI service, so don't use private links.
+A link field and a **Read** button. A link without a scheme gets `https://`. Under it: our server reads the page, its text and your answers go to an AI service, so don't use private links. An example button opens a saved page and its questions from `public/example-page.json`, labelled "Saved example" with its author and licence. It holds the headings and only the passages needed for marking. Answers to it are still marked live.
 
 ### Reading the page (on our server, because browsers can't read other sites)
 - https only, on the normal port, with no user name or password in the link.

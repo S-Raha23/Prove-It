@@ -24,6 +24,8 @@ The "Website" tab does the same for one public web page. Our server fetches it: 
 
 It reads what the server sends, so pages built by JavaScript or behind a login don't work. Without AI, the questions are general ones built from the headings, and answers aren't marked. The page's text is sent to the AI service, so don't use private links. HTML is parsed with `parse5`.
 
+"Try the saved example" loads `public/example-page.json`: the headings, questions and a few passages of [Cluster Architecture](https://kubernetes.io/docs/concepts/architecture/) by The Kubernetes Authors, licensed [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). To refresh it, read that page under `npm run dev` and choose "Save as the example".
+
 ## AI models
 The cheaper model (`LLM_MODEL`) answers first. The stronger one (`LLM_FALLBACK_MODEL`) is asked once, only when a check in the code rejects the first reply. `LLM_FALLBACK_DAILY_LIMIT` caps those calls per day (default 60, counted in UTC); after that the app uses its no-AI fallbacks.
 

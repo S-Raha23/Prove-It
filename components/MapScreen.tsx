@@ -8,7 +8,9 @@ import { Source } from "./Belief";
 import { RepoMap } from "./RepoMap";
 import { SavedNote } from "./RepoReview";
 import { FileTrace, MapKey, Path } from "./RepoTrace";
+import { saveFile } from "./saveFile";
 import { Waiting } from "./Waiting";
+import { Logo } from "./Logo";
 
 const SKIPPED: Record<string, string> = {
   secret: "that may hold secrets",
@@ -40,15 +42,6 @@ function FileList({ files, outlines, onSelect }: { files: string[]; outlines: Ma
 
 type Props = { map: RepoMapData; /** Missing while the questions are being written. */ prepared?: Prepared; onStart: () => void; onNewRepo: () => void };
 
-/** Development only: writes the file behind the "Saved example" button. */
-function saveExample(map: RepoMapData, { questions }: Prepared) {
-  const link = document.createElement("a");
-  link.href = URL.createObjectURL(new Blob([JSON.stringify(toExample(map, questions, new Date().toISOString().slice(0, 10)))], { type: "application/json" }));
-  link.download = "example-repo.json";
-  link.click();
-  URL.revokeObjectURL(link.href);
-}
-
 export function MapScreen({ map, prepared, onStart, onNewRepo }: Props) {
   const { scan, summary, components } = map;
   const [selected, setSelected] = useState<string | null>(null);
@@ -72,7 +65,7 @@ export function MapScreen({ map, prepared, onStart, onNewRepo }: Props) {
   return (
     <main className="mx-auto w-full max-w-[100rem] px-4 pb-10 pt-4 sm:pt-8">
       <div className="flex flex-wrap items-baseline justify-between gap-x-4">
-        <p className="font-display text-lg font-bold text-pen">Prove It</p>
+        <Logo />
         <button type="button" onClick={onNewRepo} className="min-h-11 underline">Scan another repo</button>
       </div>
       <h1 ref={title} tabIndex={-1} className="break-words font-display text-3xl font-bold outline-none sm:text-4xl">{scan.name}</h1>
@@ -117,7 +110,7 @@ export function MapScreen({ map, prepared, onStart, onNewRepo }: Props) {
           </p>
         )}
         {process.env.NODE_ENV === "development" && prepared && !map.saved && (
-          <button type="button" onClick={() => saveExample(map, prepared)} className="text-sm underline">Save as the example (development only)</button>
+          <button type="button" onClick={() => saveFile("example-repo.json", toExample(map, prepared.questions, new Date().toISOString().slice(0, 10)))} className="text-sm underline">Save as the example (development only)</button>
         )}
       </div>
 

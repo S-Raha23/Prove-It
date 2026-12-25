@@ -12,6 +12,7 @@ import { AnswerReview, CodePicture, EvidenceLink, SavedNote } from "./RepoReview
 import { Prose } from "./Prose";
 import { Path } from "./RepoTrace";
 import { Waiting } from "./Waiting";
+import { Logo } from "./Logo";
 
 type Props = {
   map: VivaMap;
@@ -46,7 +47,7 @@ export function RepoResult({ map, answers, report: written, onRetry, onNewRepo }
   return (
     <RunLabel value="Verified by running it">
       <main className="mx-auto w-full max-w-[100rem] px-4 pb-10 pt-4 sm:pt-8">
-        <p className="font-display text-lg font-bold text-pen">Prove It</p>
+        <Logo />
         <h1 ref={title} tabIndex={-1} className="break-words font-display text-3xl font-bold outline-none sm:text-5xl">
           What you understand in {"page" in map ? map.page.title : map.scan.name}
         </h1>

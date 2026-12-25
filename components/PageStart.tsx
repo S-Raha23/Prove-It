@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { readWebPage } from "@/lib/ask";
 import { pageComponents } from "@/lib/page";
-import type { PageMapData } from "@/lib/prepare";
+import { EXAMPLE_PAGE, loadExamplePage, type PageMapData } from "@/lib/prepare";
 import { Waiting } from "./Waiting";
 
 export function PageStart({ onMap }: { onMap: (map: PageMapData) => void }) {
@@ -24,6 +24,15 @@ export function PageStart({ onMap }: { onMap: (map: PageMapData) => void }) {
     setReading(false);
     if ("error" in reply) return setProblem(reply.error);
     onMap({ page: reply.page, components: pageComponents(reply.page) });
+  }
+
+  async function openExample() {
+    setProblem("");
+    setReading(true);
+    const map = await loadExamplePage();
+    setReading(false);
+    if (map) onMap(map);
+    else setProblem("The saved example didn't load. Check your connection and try again.");
   }
 
   return (
@@ -60,6 +69,13 @@ export function PageStart({ onMap }: { onMap: (map: PageMapData) => void }) {
             <button type="submit" disabled={reading} className="button-main shrink-0">Read</button>
           </div>
           <p id="page-help" className="mt-1 text-sm">Public https pages only.</p>
+        </div>
+
+        <div>
+          <p className="mb-2 font-semibold">No page to hand?</p>
+          <button type="button" disabled={reading} onClick={() => void openExample()} className="button-plain disabled:opacity-70">
+            Try the saved example: {EXAMPLE_PAGE.title}
+          </button>
         </div>
 
         <div role="alert">{problem && <p className="break-words border-l-4 border-pen pl-3 font-medium">{problem}</p>}</div>

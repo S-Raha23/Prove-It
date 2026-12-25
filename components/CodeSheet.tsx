@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, type CSSProperties } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import type { LineStatus } from "@/lib/engine";
 import { STATUS_WORD, diffLine } from "@/lib/viva";
 
@@ -56,6 +56,8 @@ type Props = {
   startAt?: number;
   /** Lines the answer rests on, outlined once it is known. */
   marked?: { start: number; end: number };
+  /** Lines closed at first, such as a long docstring. */
+  fold?: { start: number; end: number } | null;
   change?: Change;
   heat?: Record<string, { status: LineStatus }>;
   /** The line that has just been marked, animated once. */
@@ -65,8 +67,11 @@ type Props = {
   className?: string;
 };
 
-export function CodeSheet({ source, first = 1, label = "Your code", startAt, marked, change, heat = {}, sweep, selected, onSelect, className = "" }: Props) {
+export function CodeSheet({ source, first = 1, label = "Your code", startAt, marked, fold, change, heat = {}, sweep, selected, onSelect, className = "" }: Props) {
   const sheet = useRef<HTMLDivElement>(null);
+  const [opened, setOpened] = useState(false);
+  // Never hides a line the answer rests on.
+  const folded = fold && !opened && !(marked && marked.start <= fold.end && marked.end >= fold.start) ? fold : null;
   const changedLine = change?.line;
   const changeId = change?.id;
 
@@ -88,6 +93,16 @@ export function CodeSheet({ source, first = 1, label = "Your code", startAt, mar
       <ol>
         {source.replace(/\n+$/, "").split("\n").map((raw, i) => {
           const n = i + first;
+          if (folded && n === folded.start)
+            return (
+              <li key="fold" className="flex border-b border-rule">
+                <span aria-hidden="true" className="w-9 shrink-0 border-r border-pen/50" />
+                <button type="button" onClick={() => setOpened(true)} className="min-h-8 flex-1 px-3 text-left font-sans text-sm underline">
+                  Show {folded.end - folded.start + 1} lines of documentation
+                </button>
+              </li>
+            );
+          if (folded && n > folded.start && n <= folded.end) return null;
           const text = raw.replace(/\t/g, "    ").trimEnd();
           const indent = text.length - text.trimStart().length;
           const status = heat[n]?.status;

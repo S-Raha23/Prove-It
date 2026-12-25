@@ -5,7 +5,7 @@ import { findCalls } from "./flow";
 import type { RepoScan } from "./github";
 import { askable, headingsIn, isOnPage, pickDrafts, plainDrafts, sectionOf, sectionText, type WebPage } from "./page";
 import {
-  MAX_QUESTIONS, allEvidence, breaksCandidates, breaksQuestion, checkEvidence, excerpt, inOrder, makeEdit, pythonFunctions, relevantCodes,
+  MAX_QUESTIONS, allEvidence, breaksCandidates, breaksQuestion, checkEvidence, excerpt, inOrder, isAboutPage, makeEdit, pythonFunctions, relevantCodes,
   type Breaks, type Code, type RepoQuestion,
 } from "./questions";
 import { mapRequest, type Component } from "./repo";
@@ -20,7 +20,7 @@ export type RepoMapData = {
 };
 
 /** A web page in the same screens: sections are its components, headings its files. */
-export type PageMapData = { page: WebPage; components: Component[]; saved?: undefined };
+export type PageMapData = { page: WebPage; components: Component[]; saved?: { date: string; questions: RepoQuestion[]; /** Whose text it is, and its licence. */ credit: string } };
 export type VivaMap = RepoMapData | PageMapData;
 
 export type Prepared = { questions: RepoQuestion[]; /** False when AI wrote none of them. */ usedAi: boolean };
@@ -180,12 +180,20 @@ export async function preparePage({ page }: PageMapData): Promise<Prepared> {
   };
 }
 
-export const EXAMPLE_URL = "/example-repo.json";
+/** What public/example-page.json holds. Its licence lets us keep the passages needed for marking. */
+export const EXAMPLE_PAGE = {
+  title: "Kubernetes: Cluster Architecture",
+  url: "https://kubernetes.io/docs/concepts/architecture/",
+  credit: "Page by The Kubernetes Authors, CC BY 4.0.",
+};
 
-export async function loadExample(): Promise<RepoMapData | null> {
+export const loadExample = () => load<RepoMapData>("/example-repo.json");
+export const loadExamplePage = () => load<PageMapData>("/example-page.json");
+
+async function load<T extends VivaMap>(file: string): Promise<T | null> {
   try {
-    const response = await fetch(EXAMPLE_URL, { signal: AbortSignal.timeout(20_000) });
-    const map = (await response.json()) as RepoMapData;
+    const response = await fetch(file, { signal: AbortSignal.timeout(20_000) });
+    const map = (await response.json()) as T;
     if (!response.ok || !map.saved?.questions.length) return null;
     return { ...map, saved: { ...map.saved, questions: inOrder(map.saved.questions) } };
   } catch {
@@ -198,3 +206,16 @@ export function toExample(map: RepoMapData, questions: RepoQuestion[], date: str
   return { ...map, scan: { ...map.scan, sources: {}, paths: [] }, saved: { date, questions } };
 }
 
+/** The same for a page: headings, and only the passages that marking needs. */
+export function toExamplePage({ page, components }: PageMapData, questions: RepoQuestion[], date: string): PageMapData {
+  const text = (id: string) => page.headings.find((h) => h.id === id)?.text ?? "";
+  return {
+    components,
+    page: { ...page, headings: page.headings.map((h) => ({ ...h, text: "" })) },
+    saved: {
+      date,
+      credit: EXAMPLE_PAGE.credit,
+      questions: questions.map((q) => (isAboutPage(q) ? { ...q, passage: [...new Set(q.evidence.map((e) => e.file))].map(text).join("\n\n") } : q)),
+    },
+  };
+}

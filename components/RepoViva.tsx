@@ -12,6 +12,7 @@ import { AnswerReview, CodePicture, EvidenceLink, SavedNote } from "./RepoReview
 import { Prose } from "./Prose";
 import { FollowUp, VivaScreen } from "./VivaScreen";
 import { Waiting } from "./Waiting";
+import { Logo } from "./Logo";
 
 const MIN_ANSWER = 10;
 const LONGEST_PICK_MS = 4_000; // then the normal order is kept
@@ -59,7 +60,7 @@ export function RepoViva({ map, questions, onFinish }: Props) {
   const header = (
     <div className="mb-3">
       <div className="flex items-baseline justify-between gap-4 text-sm">
-        <p className="font-display text-lg font-bold text-pen">Prove It</p>
+        <Logo />
         <p>Question {index + 1} of {queue.length}</p>
       </div>
       <SavedNote map={map} />

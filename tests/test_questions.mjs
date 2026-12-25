@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { importGraph, outline } from "../lib/repo.ts";
 import {
-  breaksCandidates, breaksQuestion, checkEvidence, componentStatus, excerpt, githubLink, importStatement, locate, makeEdit,
+  breaksCandidates, breaksQuestion, checkEvidence, componentStatus, docLines, excerpt, githubLink, importStatement, locate, makeEdit,
   fileStatus, markBreaks, pythonFunctions, relevantCodes, rereadFirst, seemsFromPicks,
 } from "../lib/questions.ts";
 
@@ -137,4 +137,12 @@ test("colours components and picks the file to reread", () => {
   assert.equal(rereadFirst([answer("a", 2)]), null);
   assert.equal(rereadFirst([answer("a", 1), answer("b", 0)]).file, "src/a b.ts");
   assert.equal(githubLink("o/r", "abc", evidence[0]), "https://github.com/o/r/blob/abc/src/a%20b.ts#L3-L5");
+});
+
+test("folds long documentation, so the logic is in view", () => {
+  assert.deepEqual(docLines(["def f(", "    a: int = 1,", ") -> int:", '    r"""Adds.', "", "    More.", '    """', "    return a"]), { from: 3, to: 6 });
+  assert.equal(docLines(["def f(a):", '    """Short."""', "    b = 1", "    return a"]), null);
+  assert.deepEqual(docLines(["/**", " * Why.", " */", "function a() {", "}"]), { from: 0, to: 2 });
+  assert.equal(docLines(["const a = () => {", "  return 1;", "};"]), null);
+  assert.equal(docLines(["def f(a):", "    return a"]), null);
 });

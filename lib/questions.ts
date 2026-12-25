@@ -113,6 +113,26 @@ export function excerpt(file: string, source: string, items: Outline["items"], n
   return { file, start: top, lines: lines.slice(top - 1, last).map((l) => l.slice(0, 300)) };
 }
 
+/** A docstring or a leading comment of three lines or more, as indexes. It would push the logic out of sight. */
+export function docLines(lines: string[]): { from: number; to: number } | null {
+  let from = lines.findIndex((l) => l.trim());
+  if (from < 0) return null;
+  let to = from;
+  if (/^\s*\/\*/.test(lines[from])) while (to < lines.length && !lines[to].includes("*/")) to++;
+  else {
+    // The first statement after a Python signature, which may span lines.
+    from = lines.findIndex((l) => /^\s*(async\s+def|def|class)\b/.test(l));
+    if (from < 0) return null;
+    while (from < lines.length && !/:\s*(#.*)?$/.test(lines[from])) from++;
+    do from++; while (from < lines.length && !lines[from].trim());
+    const mark = /^\s*[rRuU]?("""|''')/.exec(lines[from] ?? "")?.[1];
+    if (!mark) return null;
+    to = from;
+    if (lines[from].split(mark).length < 3) do to++; while (to < lines.length && !lines[to].includes(mark));
+  }
+  return to < lines.length - 1 && to - from >= 2 ? { from, to } : null;
+}
+
 const bare = (line: string) => squash(line.replace(/(^|\s)(\/\/|#).*$/, ""));
 
 /** One meaningful edit to one real line of code, with the original indentation. Null if it isn't that. */

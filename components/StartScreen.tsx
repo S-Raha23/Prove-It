@@ -129,7 +129,7 @@ export function PasteStart({ draft, onDraft, python, pythonError, onLoadPython, 
   }
 
   const lineCount = source.split("\n").length;
-  const field = "mt-1 block w-full border border-ink/60 bg-paper px-3 py-2 font-mono text-base";
+  const field = "mt-1 block scroll-mb-24 w-full border border-ink/60 bg-paper px-3 py-2 font-mono text-base";
 
   return (
     <>
@@ -153,7 +153,7 @@ export function PasteStart({ draft, onDraft, python, pythonError, onLoadPython, 
             ))}
           </div>
           <label htmlFor="code" className="font-semibold">Your Python code</label>
-          <div className="mt-1 max-h-[55dvh] overflow-y-auto border border-ink/60 focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-ink">
+          <div className="mt-1 max-h-[42dvh] scroll-mb-24 sm:max-h-[55dvh] overflow-y-auto border border-ink/60 focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-ink">
             <div className="flex font-mono text-sm leading-7">
               <div aria-hidden="true" className="w-10 shrink-0 select-none border-r border-pen/50 py-2 pr-2 text-right text-ink/65">
                 {Array.from({ length: Math.max(lineCount, 8) }, (_, i) => (
@@ -218,11 +218,14 @@ export function PasteStart({ draft, onDraft, python, pythonError, onLoadPython, 
         </div>
 
         {busy && <Waiting>Preparing your questions…</Waiting>}
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:gap-5">
-          <button type="submit" disabled={busy || python !== "ready"} className="button-main shrink-0">
-            {python === "loading" ? "Starting Python…" : "Start my viva"}
-          </button>
-          <p className="text-sm">
+        {/* The button stays at the bottom of the screen, because the code can push it out of sight. */}
+        <div className="contents sm:sticky sm:bottom-0 sm:z-10 sm:flex sm:items-center sm:gap-5 sm:border-t sm:border-ink sm:bg-paper sm:py-3">
+          <div className="sticky bottom-0 z-10 -mx-4 border-t border-ink bg-paper px-4 py-3 sm:static sm:mx-0 sm:shrink-0 sm:border-0 sm:p-0">
+            <button type="submit" disabled={busy || python !== "ready"} className="button-main w-full sm:w-auto">
+              {python === "loading" ? "Starting Python…" : "Start my viva"}
+            </button>
+          </div>
+          <p className="mt-3 text-sm sm:mt-0">
             Your code runs in your browser. To mark your reasoning, code and answers are sent to an AI service. Don&apos;t
             paste private code.
           </p>

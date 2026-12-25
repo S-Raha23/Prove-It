@@ -48,6 +48,12 @@ export function raiseMark(before: Reasoning, judged: 0 | 1 | 2): Reasoning {
 
 export type Heatmap = Extract<Result<"heatmap">, { ok: true }>;
 
+/** The tested line with the lowest score, or null. */
+export function weakestLine({ lines }: Pick<Heatmap, "lines">): number | null {
+  const tested = Object.keys(lines).filter((n) => lines[n].status !== "untested");
+  return tested.length ? Number(tested.reduce((a, b) => ((lines[b].score ?? 0) < (lines[a].score ?? 0) ? b : a))) : null;
+}
+
 export const STATUS_WORD: Record<LineStatus, string> = {
   proven: "Proven",
   shaky: "Shaky",

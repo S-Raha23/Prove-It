@@ -9,6 +9,7 @@ import { Prose } from "./Prose";
 import { CodeSheet } from "./CodeSheet";
 import { Verdict } from "./Verdict";
 import { Waiting } from "./Waiting";
+import { Logo } from "./Logo";
 
 const FULL_VIVA = 5;
 const MIN_REASON = 10;
@@ -256,7 +257,7 @@ export function VivaScreen({ viva, embed, onFinish }: Props) {
     <main className="mx-auto w-full max-w-6xl px-4 pb-10 pt-4 sm:pt-8">
       {embed?.header ?? (
         <div className="mb-3 flex items-baseline justify-between gap-4 text-sm">
-          <p className="font-display text-lg font-bold text-pen">Prove It</p>
+          <Logo />
           <p>Question {index + 1} of {total}</p>
         </div>
       )}

@@ -3,7 +3,7 @@
 import type { ReactNode } from "react";
 import { NO_REFERENCE, pageLink } from "@/lib/page";
 import type { RepoMapData, VivaMap } from "@/lib/prepare";
-import { answerText, codesOf, githubLink, isAboutPage, isWritten, markText, score, seemsFromPicks, statusOf, type Evidence, type RepoAnswer, type RepoQuestion } from "@/lib/questions";
+import { answerText, codesOf, docLines, githubLink, isAboutPage, isWritten, markText, score, seemsFromPicks, statusOf, type Evidence, type RepoAnswer, type RepoQuestion } from "@/lib/questions";
 import { Source } from "./Belief";
 import { Prose } from "./Prose";
 import { CodeSheet, StatusTag } from "./CodeSheet";
@@ -14,7 +14,8 @@ export function SavedNote({ map }: { map: VivaMap }) {
   return (
     <p className="mt-2 text-sm">
       <span className="mr-2 inline-block border border-ink px-2 py-0.5 text-xs font-semibold">Saved example</span>
-      Scanned on {map.saved.date}. Your answers are marked live.
+      {"page" in map ? "Read" : "Scanned"} on {map.saved.date}. Your answers are marked live.
+      {"credit" in map.saved && ` ${map.saved.credit}`}
     </p>
   );
 }
@@ -48,6 +49,7 @@ export function CodePicture({ question: q, answered, tall = false }: { question:
     <div className={`space-y-4 ${tall && many ? "md:max-h-[calc(100dvh-5rem)] md:overflow-y-auto md:pr-1" : ""}`}>
       {codes.map((code, i) => {
         const lines = edit ? code.lines.map((l, n) => (code.start + n === edit.line ? edit.after : l)) : code.lines;
+        const docs = docLines(lines);
         const quote = edit ? undefined : q.evidence.find((e) => e.file === code.file && e.start >= code.start && e.end < code.start + code.lines.length);
         return (
           <figure key={`${code.file}:${code.start}`} className="min-w-0 bg-paper">
@@ -58,6 +60,7 @@ export function CodePicture({ question: q, answered, tall = false }: { question:
             <CodeSheet
               source={lines.join("\n")}
               first={code.start}
+              fold={docs && { start: code.start + docs.from, end: code.start + docs.to }}
               label={`Code from ${code.file}`}
               change={edit && answered ? { id: edit.line, line: edit.line, before: edit.before.trim(), after: edit.after.trim() } : undefined}
               marked={answered ? quote : undefined}

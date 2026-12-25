@@ -2,9 +2,12 @@
 
 import { useEffect, useRef, useState } from "react";
 import { headingsIn, pageCoverage, sectionOf } from "@/lib/page";
-import type { PageMapData, Prepared } from "@/lib/prepare";
+import { EXAMPLE_PAGE, toExamplePage, type PageMapData, type Prepared } from "@/lib/prepare";
+import { SavedNote } from "./RepoReview";
+import { saveFile } from "./saveFile";
 import { HeadingLink, PageMap, wordCount } from "./PageMap";
 import { Waiting } from "./Waiting";
+import { Logo } from "./Logo";
 
 type Props = { map: PageMapData; /** Missing while the questions are being written. */ prepared?: Prepared; onStart: () => void; onNewPage: () => void };
 
@@ -30,11 +33,12 @@ export function PageScreen({ map, prepared, onStart, onNewPage }: Props) {
   return (
     <main className="mx-auto w-full max-w-[100rem] px-4 pb-10 pt-4 sm:pt-8">
       <div className="flex flex-wrap items-baseline justify-between gap-x-4">
-        <p className="font-display text-lg font-bold text-pen">Prove It</p>
+        <Logo />
         <button type="button" onClick={onNewPage} className="min-h-11 underline">Read another page</button>
       </div>
       <h1 ref={title} tabIndex={-1} className="break-words font-display text-3xl font-bold outline-none sm:text-4xl">{page.title}</h1>
       <p className="mt-1"><a href={page.url} target="_blank" rel="noreferrer" className="text-sm underline [overflow-wrap:anywhere]">{page.url}</a></p>
+      <SavedNote map={map} />
       <p className="mt-2 text-sm font-semibold">{pageCoverage(page)}</p>
 
       <div aria-live="polite" className="mt-4 space-y-2">
@@ -49,6 +53,9 @@ export function PageScreen({ map, prepared, onStart, onNewPage }: Props) {
             {prepared.questions.length} {prepared.questions.length === 1 ? "question" : "questions"}, each tied to a quote we found on the page.
             {!prepared.usedAi && " AI wasn't available, so they are general questions built from the headings."}
           </p>
+        )}
+        {process.env.NODE_ENV === "development" && prepared?.usedAi && !map.saved && page.url === EXAMPLE_PAGE.url && (
+          <button type="button" onClick={() => saveFile("example-page.json", toExamplePage(map, prepared.questions, new Date().toISOString().slice(0, 10)))} className="text-sm underline">Save as the example (development only)</button>
         )}
       </div>
 

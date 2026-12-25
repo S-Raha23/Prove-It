@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef, type KeyboardEvent, type ReactNode } from "react";
+import { Logo } from "./Logo";
 
 export type StartTab = "repo" | "paste" | "page";
 const TABS: { id: StartTab; label: string }[] = [
@@ -26,7 +27,7 @@ export function StartTabs({ tab, onTab, repo, paste, page }: Props) {
 
   return (
     <main className="mx-auto w-full max-w-3xl px-4 py-8 sm:py-12">
-      <p className="font-display text-lg font-bold text-pen">Prove It</p>
+      <Logo />
       <h1 className="mt-2 text-balance font-display text-3xl font-bold leading-tight sm:text-5xl">
         {tab === "page" ? "You read the page." : "You submitted the code."} Can you prove you understand it?
       </h1>

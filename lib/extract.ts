@@ -20,7 +20,10 @@ const SKIP_ROLE = /^(navigation|contentinfo|complementary|search|dialog|alertdia
 /** Links beside headings, and lists of references: common on wikis and docs sites. */
 const SKIP_CLASS = /(^|\s)(headerlink|mw-editsection|anchorjs-link|hash-link|navbox|reflist|mw-references-wrap|toc|sr-only|visually-hidden)(\s|$)/;
 const BLOCK = new Set("address article blockquote br caption center dd details div dl dt fieldset figcaption figure h1 h2 h3 h4 h5 h6 header hr li main ol p pre section summary table tbody tfoot thead tr ul".split(" "));
-const REFERENCE = /^(references?|notes?|notes and references|citations?|sources|external links|see also|further reading|bibliography|footnotes|(table of )?contents|on this page|related( (articles?|posts?|pages?|topics?|reading))?|comments?|share( this)?|newsletter|subscribe|acknowledge?ments?|credits|about the authors?)$/i;
+const REFERENCE = /^(references?|notes?|notes and references|citations?|sources|external links|see also|further reading|bibliography|footnotes|(table of )?contents|on this page|related( (articles?|posts?|pages?|topics?|reading))?|comments?|share( this)?|newsletter|subscribe|acknowledge?ments?|credits|feedback|what'?s next|next steps|about the authors?)$/i;
+
+/** Labels on boxes that some docs tools mark up as headings. */
+const LABEL = /^(note|warning|caution|tip|info|important|danger)s?\s*:?$/i;
 
 function skipped(e: Element): boolean {
   return SKIP.has(e.tagName) || SKIP_ROLE.test(attr(e, "role")) || SKIP_CLASS.test(attr(e, "class")) || e.attrs.some((a) => a.name === "hidden") || attr(e, "aria-hidden") === "true" || /display\s*:\s*none/i.test(attr(e, "style"));
@@ -57,7 +60,8 @@ function split(root: Element): Part[] {
     const depth = Number(/^h([1-6])$/.exec(n.tagName)?.[1] ?? 0);
     if (depth) {
       const title = tidy(textOf(n)).replace(/\n/g, " ").replace(/\s*[¶#§]$/, "").slice(0, 160);
-      if (title) parts.push({ depth, title, anchor: attr(n, "id") || find(children(n), (e) => attr(e, "id") !== "").map((e) => attr(e, "id"))[0] || wrapper, text: "" });
+      if (LABEL.test(title)) parts[parts.length - 1].text += `\n${title}\n`;
+      else if (title) parts.push({ depth, title, anchor: attr(n, "id") || find(children(n), (e) => attr(e, "id") !== "").map((e) => attr(e, "id"))[0] || wrapper, text: "" });
       return;
     }
     const block = BLOCK.has(n.tagName);
