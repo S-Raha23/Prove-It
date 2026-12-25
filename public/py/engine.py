@@ -457,6 +457,61 @@ def heatmap(results, testable_lines):
             "tested": len(by_line), "testable": len(set(testable_lines) | set(by_line))}
 
 
+# ---------- the program in the student's head ----------
+
+def find_belief(program, func, input_text, given_kind, given, candidates, inputs):
+    """AI proposes one-line edits that might explain a wrong prediction. Keep the
+    first one that, when run, really produces the student's answer. Then find an
+    input where that believed program and the real one disagree, to test it.
+
+    candidates: [{line, replacement, misconception}] from the AI (untrusted).
+    """
+    program = program.replace("\r\n", "\n")
+    rows = program.split("\n")
+    args = parse_args(input_text)
+    actual = run_code(program, func, args)
+    if check_answer(actual["kind"], actual["output"], given_kind, given):
+        return {"ok": True, "match": None, "tried": 0}
+    tree = ast.dump(ast.parse(program))
+    tried = 0
+    for c in candidates[:6]:
+        try:
+            i = int(c["line"]) - 1
+            text = str(c["replacement"]).strip()
+            if not 0 <= i < len(rows) or not text or "\n" in text or len(text) > 200:
+                continue
+            old = rows[i]
+            indent = old[: len(old) - len(old.lstrip())]
+            source = "\n".join(rows[:i] + [indent + text] + rows[i + 1:])
+            if not analyze(source)["ok"] or ast.dump(ast.parse(source)) == tree:
+                continue
+        except (KeyError, TypeError, ValueError, SyntaxError):
+            continue
+        tried += 1
+        believed = run_code(source, func, args)
+        if believed["kind"] == "unsupported" or not check_answer(
+                believed["kind"], believed["output"], given_kind, given):
+            continue
+        test = None
+        for other in inputs[:12]:
+            if other.strip() == input_text.strip():
+                continue
+            try:
+                other_args = parse_args(other)
+            except Exception:
+                continue
+            a, b = run_code(program, func, other_args), run_code(source, func, other_args)
+            if a["kind"] == "value" and b["kind"] == "value" and not _same(a, b) \
+                    and a["output"] != "None" and max(len(a["output"]), len(b["output"])) <= MAX_REPR:
+                test = {"input": other, "call": f"{func.split('.')[-1]}({other})",
+                        "answerKind": "value", "answer": a["output"], "beliefAnswer": b["output"]}
+                break
+        return {"ok": True, "tried": tried, "match": {
+            "line": i + 1, "before": old.strip(), "after": text,
+            "misconception": str(c.get("misconception", ""))[:200], "test": test}}
+    return {"ok": True, "match": None, "tried": tried}
+
+
 def handle(payload):
     """Single JSON-in, JSON-out entry point used by the Web Worker."""
     try:
@@ -468,6 +523,9 @@ def handle(payload):
             out = make_questions(p["source"], p["func"], p["inputs"], p.get("n", 5))
         elif cmd == "check":
             out = {"ok": True, "correct": check_answer(p["answerKind"], p["answer"], p["givenKind"], p.get("given", ""))}
+        elif cmd == "belief":
+            out = find_belief(p["program"], p["func"], p["input"], p["givenKind"], p.get("given", ""),
+                              p["candidates"], p["inputs"])
         elif cmd == "heatmap":
             out = {"ok": True, **heatmap(p["results"], p["testableLines"])}
         else:

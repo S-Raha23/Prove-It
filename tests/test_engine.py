@@ -62,6 +62,19 @@ class EngineTest(unittest.TestCase):
         self.assertEqual([h["lines"][k]["status"] for k in "2345"], ["proven", "gap", "shaky", "untested"])
         self.assertEqual((h["tested"], h["testable"]), (3, 4))
 
+    def test_belief(self):
+        prog = SAMPLES[0]["source"].replace("n > first", "n >= first")  # [5, 5, 3] really gives 5
+        good = {"line": 4, "replacement": "if n > first:", "misconception": "equal values are ignored"}
+        bad = [{"line": 99, "replacement": "x"}, {"line": 4, "replacement": "if ("}, {}, {"line": 4, "replacement": "import os"},
+               {"line": 8, "replacement": "second = 0", "misconception": "does not reproduce the answer"}]
+        go = lambda given, c: e.find_belief(prog, "second_largest", "[5, 5, 3]", "value", given, c, ["oops(", "[1, 2]", "[8, 8, 1]"])
+        m = go("3", bad + [good])["match"]
+        self.assertEqual((m["line"], m["after"]), (4, "if n > first:"))
+        self.assertEqual((m["test"]["input"], m["test"]["answer"], m["test"]["beliefAnswer"]), ("[8, 8, 1]", "8", "1"))
+        self.assertIsNone(go("3", bad)["match"])       # nothing reproduces it
+        self.assertIsNone(go("999", [good])["match"])  # belief must match the actual answer
+        self.assertIsNone(go("5", [good])["match"])    # the student was right
+
     def test_handle_never_raises(self):
         for bad in ("{", "{}", '{"cmd":"x"}'):
             self.assertFalse(json.loads(e.handle(bad))["ok"])
