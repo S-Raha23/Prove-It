@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { Waiting } from "./Waiting";
 import samples from "@/public/samples.json";
 import { EngineError, getEngine, type FunctionInfo } from "@/lib/engine";
 import { suggestInputs } from "@/lib/ask";
@@ -219,9 +220,10 @@ export function StartScreen({ draft, onDraft, python, pythonError, onLoadPython,
           )}
         </div>
 
+        {busy && <Waiting>Preparing your questions…</Waiting>}
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:gap-5">
           <button type="submit" disabled={busy || python !== "ready"} className="button-main shrink-0">
-            {python === "loading" ? "Starting Python…" : busy ? "Preparing questions…" : "Start my viva"}
+            {python === "loading" ? "Starting Python…" : "Start my viva"}
           </button>
           <p className="text-sm">
             Your code runs in your browser. To mark your reasoning, code and answers are sent to an AI service. Don&apos;t

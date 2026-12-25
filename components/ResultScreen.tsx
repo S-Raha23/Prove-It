@@ -5,6 +5,7 @@ import { BELIEF_WORD, DISCLAIMER, UNMARKED, beliefInContext, fallbackReport, res
 import { Source } from "./Belief";
 import { CodeSheet, PenChange } from "./CodeSheet";
 import { Verdict } from "./Verdict";
+import { Waiting } from "./Waiting";
 
 type Props = {
   viva: Viva;
@@ -103,7 +104,7 @@ export function ResultScreen({ viva, attempts, heat, report: written, onRetry, o
             <h2 className="font-display text-xl font-bold">What this shows</h2>
             <div aria-live="polite" className="space-y-3">
               {written === undefined ? (
-                <p>Writing your summary…</p>
+                <Waiting>Writing your summary…</Waiting>
               ) : (
                 <>
                   {written && <Source of="ai" />}

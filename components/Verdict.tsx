@@ -2,6 +2,7 @@
 
 import { useRef, useState } from "react";
 import { BeliefPanel, Source } from "./Belief";
+import { Waiting } from "./Waiting";
 import type { Question } from "@/lib/engine";
 import { UNMARKED, outcome, predicted, type Attempt } from "@/lib/viva";
 
@@ -62,7 +63,7 @@ const MARK = ["Not there yet", "Partly there", "Clear"];
 
 function Reasoning({ attempt }: { attempt: Attempt }) {
   const { reasoning, feedback, followUp } = attempt;
-  if (attempt.marking) return <p>Marking your reasoning…</p>;
+  if (attempt.marking) return <Waiting>Marking your reasoning…</Waiting>;
   if (reasoning === null) return <p className="text-sm">{UNMARKED}</p>;
   if (!feedback) return null; // skipped with "I'm not sure"
   return (
@@ -74,8 +75,8 @@ function Reasoning({ attempt }: { attempt: Attempt }) {
         <>
           <p className="break-words"><span className="font-semibold">Follow-up:</span> {followUp.question}</p>
           <p className="break-words"><span className="font-semibold">You answered:</span> {followUp.answer}</p>
+          {followUp.status === "marking" && <Waiting>Marking your answer…</Waiting>}
           <p className="break-words">
-            {followUp.status === "marking" && "Marking your answer…"}
             {followUp.status === "done" && followUp.feedback}
             {followUp.status === "unmarked" && "Your follow-up wasn't marked this time, so your mark stays the same."}
           </p>
@@ -108,7 +109,7 @@ export function Verdict({ attempt }: { attempt: Attempt }) {
         <Reasoning attempt={attempt} />
       </div>
       <div aria-live="polite">
-        {attempt.searching && <p>Looking for the idea behind your answer…</p>}
+        {attempt.searching && <Waiting>Looking for the idea behind your answer…</Waiting>}
         {attempt.belief && <BeliefPanel attempt={attempt} belief={attempt.belief} />}
       </div>
     </div>

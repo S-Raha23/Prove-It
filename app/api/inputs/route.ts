@@ -19,16 +19,17 @@ export const POST = route(async (body) => {
   const args = body.args.map((a) => text(a, 100));
   const wrap = fence();
 
-  return askModel({
+  const answer = await askModel<{ inputs: string[] }>({
     name: "inputs",
     instructions: INSTRUCTIONS,
     input: [wrap("function-name", func), wrap("parameters", args.join(", ") || "(none)"), wrap("student-code", source)].join("\n\n"),
     properties: { inputs: { type: "array", items: { type: "string" } } },
     validate: ({ inputs }) => {
-      if (!Array.isArray(inputs)) return null;
+      if (!Array.isArray(inputs)) return { problem: "wrong shape" };
       const usable = inputs.filter((i): i is string => typeof i === "string" && i.trim() !== "" && i.length <= 200);
       const unique = [...new Set(usable.map((i) => i.trim()))].slice(0, 6);
-      return unique.length ? { inputs: unique } : null;
+      return unique.length ? { value: { inputs: unique } } : { problem: "empty reply" };
     },
   });
+  return answer?.value ?? null;
 });

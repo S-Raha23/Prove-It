@@ -68,8 +68,10 @@ export const POST = route(async (body) => {
     return true;
   };
 
-  return askModel({
+  const answer = await askModel<{ candidates: Candidate[]; inputs: string[] }>({
     name: "belief",
+    // The engine runs in the browser, which sends back the first model's candidates when none matched.
+    alreadyFailed: rejected.length ? "no candidate gave the student's answer" : undefined,
     effort: "none", // every edit is run anyway, so a fast reply beats a careful one
     instructions: INSTRUCTIONS,
     input: [
@@ -101,14 +103,18 @@ export const POST = route(async (body) => {
       inputs: { type: "array", items: { type: "string" } },
     },
     validate: ({ candidates, inputs }) => {
-      if (!Array.isArray(candidates) || !Array.isArray(inputs)) return null;
+      if (!Array.isArray(candidates) || !Array.isArray(inputs)) return { problem: "wrong shape" };
       const kept = candidates.filter(usable).slice(0, 6);
-      if (!kept.length) return null;
+      if (!kept.length) return { problem: "no usable candidates" };
       const texts = inputs.filter((i): i is string => typeof i === "string" && i.length <= 200).map((i) => i.trim());
       return {
-        candidates: kept.map((c) => ({ line: c.line, replacement: c.replacement.trim(), misconception: squash(c.misconception) })),
-        inputs: [...new Set(texts)].filter((i) => i !== input.trim()).slice(0, 10),
+        value: {
+          candidates: kept.map((c) => ({ line: c.line, replacement: c.replacement.trim(), misconception: squash(c.misconception) })),
+          inputs: [...new Set(texts)].filter((i) => i !== input.trim()).slice(0, 10),
+        },
       };
     },
   });
+  // `final`: the fallback model has had its one try, so the browser must not ask again.
+  return answer && { ...answer.value, final: answer.usedFallback };
 });

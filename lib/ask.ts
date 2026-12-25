@@ -2,7 +2,7 @@
 import type { BeliefCandidate, FunctionInfo, Question } from "./engine";
 import { outcome, predicted, type Attempt, type Report } from "./viva";
 
-const WAIT_MS = 26_000; // the server tries two models for up to 12 seconds each
+const WAIT_MS = 22_000; // the server allows 8 seconds for the main model and 12 for the fallback
 
 async function post<T>(path: string, body: unknown): Promise<T | null> {
   try {
@@ -59,7 +59,7 @@ export function judge(source: string, attempt: Attempt, followUp?: { question: s
 
 export function proposeBeliefs(viva: { source: string; func: string }, attempt: Attempt, failed?: BeliefCandidate[]) {
   const q = attempt.question;
-  return post<{ candidates: BeliefCandidate[]; inputs: string[] }>("/api/belief", {
+  return post<{ candidates: BeliefCandidate[]; inputs: string[]; final: boolean }>("/api/belief", {
     source: viva.source,
     program: q.mutantSource,
     func: viva.func,

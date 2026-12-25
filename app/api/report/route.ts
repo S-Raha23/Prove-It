@@ -49,7 +49,7 @@ export const POST = route(async (body) => {
     );
   });
 
-  return askModel({
+  const answer = await askModel<{ understands: string; gap: string; practise: string }>({
     name: "report",
     instructions: INSTRUCTIONS,
     input: [wrap("student-code", source), ...results].join("\n\n"),
@@ -57,8 +57,9 @@ export const POST = route(async (body) => {
     validate: ({ understands, gap, practise }) => {
       const sentence = (v: unknown): v is string => typeof v === "string" && v.trim() !== "" && v.length <= 400;
       return sentence(understands) && sentence(gap) && sentence(practise)
-        ? { understands: understands.trim(), gap: gap.trim(), practise: practise.trim() }
-        : null;
+        ? { value: { understands: understands.trim(), gap: gap.trim(), practise: practise.trim() } }
+        : { problem: "wrong shape" };
     },
   });
+  return answer?.value ?? null;
 });

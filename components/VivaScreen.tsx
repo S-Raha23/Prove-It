@@ -7,6 +7,7 @@ import { errorText, isUnsure, outcome, predicted, raiseMark, toResults, type Att
 import { BeliefTestForm } from "./Belief";
 import { CodeSheet } from "./CodeSheet";
 import { Verdict } from "./Verdict";
+import { Waiting } from "./Waiting";
 
 const FULL_VIVA = 5;
 const MIN_REASON = 10;
@@ -120,6 +121,7 @@ export function VivaScreen({ viva, onFinish }: Props) {
         });
         if (!found.ok) break;
         if (found.match) belief = { ...found.match, status: "unclear" };
+        if (proposed.final) break; // the fallback model has already had its one try
         failed = proposed.candidates;
       }
     } catch {
@@ -364,8 +366,9 @@ export function VivaScreen({ viva, onFinish }: Props) {
                 />
               )}
               {problem && <p role="alert" className="border-l-4 border-pen pl-3 font-medium">{problem}</p>}
+              {busy && <Waiting>Preparing your result…</Waiting>}
               <button type="button" onClick={advance} disabled={busy} className="button-main">
-                {index + 1 < total ? "Next question" : busy ? "Preparing your result…" : "See my result"}
+                {index + 1 < total ? "Next question" : "See my result"}
               </button>
             </section>
           )}

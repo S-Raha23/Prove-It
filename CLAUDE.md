@@ -9,6 +9,7 @@ Read SPEC.md before you write code. It decides scope, screens, API shapes and de
 - `public/py/engine.py`, `public/pyworker.js`, `public/samples.json` and `tests/test_engine.py` are finished and tested. Do not rewrite them. If you find a real bug, show me a failing case first, fix it minimally and rerun the tests.
 - Execution decides whether a prediction is right. An LLM must never decide or override that.
 - The whole flow must work with no API key. AI failures degrade quietly to the fallbacks in SPEC.md.
+- Every AI call goes through `askModel` in `lib/ai.ts`: Luna (`LLM_MODEL`) first, then Terra (`LLM_FALLBACK_MODEL`) at most once, only when our own check rejects Luna's reply. See "Which model" in SPEC.md. Log the route and reason, never student text.
 - No login, database, analytics, extra languages or features outside SPEC.md. Suggest them; do not build them.
 - API keys live only in server routes and `.env.local`. Never print, log or commit them.
 - Never invent user numbers, test results, quotes or accuracy figures in the UI, README or submission.

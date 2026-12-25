@@ -34,7 +34,7 @@ One page, four states. No navigation bar, no marketing sections below the fold.
 
 #### The program in your head (wrong predictions only)
 This is the core of the product. AI proposes one-line edits of the changed program that would explain the student's wrong answer. The engine runs each one and keeps only an edit that reproduces that exact answer. Then we test the theory.
-- Runs when the prediction is wrong and not skipped. If nothing matches, ask the AI once more, telling it which candidates failed. If there is still no match, use the normal follow-up and claim nothing about their thinking.
+- Runs when the prediction is wrong and not skipped. If nothing matches, ask Terra once, telling it which candidates failed. If there is still no match, use the normal follow-up and claim nothing about their thinking.
 - On a match, show "The program in your head": that line twice, side by side, as "What the code says" and "What you seem to think it says", with the misconception below. Add: "AI proposed this. We ran it, and it gives exactly your answer: 3."
 - If the engine found a test input, it replaces the normal follow-up: "Let's test that. What does the code return for `call`?" The `check` command marks it. Never show `beliefAnswer` before they answer.
   - Correct: "You've got it now." (fixed). It raises the reasoning mark by at most 1. The original prediction stays wrong.
@@ -70,7 +70,22 @@ Question: `{id, line, kind, label, before, after, input, call, originalOutput, m
 Wrap the worker in one typed client. Each request times out after 12 seconds: terminate the worker, start another and show "That code took too long. Try a smaller input." Starting Python gets 45 seconds.
 
 ## AI routes
-All server-side POST, calling the OpenAI Responses API (`{LLM_BASE_URL}/responses`) with `LLM_MODEL`: `reasoning.effort` low so replies fit the timeout, `store: false`, and a strict JSON schema in `text.format`. Validate input with length caps: source 6,000 characters, any student text 600. Use a 12-second timeout per call and one retry with `LLM_FALLBACK_MODEL`. Parse defensively, treat refused or incomplete replies as failures, and still validate the shape. On failure return `{ok:false}` with status 200. Add a simple per-IP in-memory limit of 40 requests per 10 minutes and note in the README that it is best-effort on serverless.
+All server-side POST, calling the OpenAI Responses API (`{LLM_BASE_URL}/responses`) with `LLM_MODEL`: `reasoning.effort` low so replies fit the timeout, `store: false`, and a strict JSON schema in `text.format`. Validate input with length caps: source 6,000 characters, any student text 600. Parse defensively and still validate the shape. On failure return `{ok:false}` with status 200. Add a simple per-IP in-memory limit of 40 requests per 10 minutes and note in the README that it is best-effort on serverless.
+
+**Which model.** Every call goes through one shared helper that takes a validate function per route. `LLM_MODEL` (Luna) answers first, with an 8-second timeout. `LLM_FALLBACK_MODEL` (Terra) gets one try, with a 12-second timeout, only when a check in our code finds Luna's reply not good enough. Never call Terra more than once per request. If Terra's reply also fails, use the route's no-AI fallback.
+
+| Route | Switch to Terra when |
+|---|---|
+| any | the reply is empty, cut off, invalid JSON or the wrong shape, or Luna times out or returns a server error (5xx) |
+| judge | the evidence quote isn't in the student's text, or the mark conflicts with the prediction (right with 0, wrong with 2). Terra's mark stands either way |
+| belief | the engine finds that no Luna candidate gives the student's answer. This is the second attempt; there is no third |
+| repo-map (when it exists) | fewer than 4 valid components, or over 30% of its file paths don't exist. Accept fewer components for very small repos |
+| repo-questions (when it exists) | fewer than 4 of 5 questions pass the evidence check. Ask Terra only for the missing ones |
+
+- Don't switch for a bad key, no credits, a request OpenAI refuses (any 4xx) or our own rate limit. Use the no-AI fallback.
+- `LLM_FALLBACK_DAILY_LIMIT` caps Terra calls per day (UTC), default 60. After that, use the no-AI fallback. It is in memory, so best-effort on serverless; say so in the README.
+- Log each switch with its route and reason. Never log student text.
+- If a wait passes 5 seconds, the UI says so and shows a running count.
 
 **POST /api/inputs** `{source, func, args}` → `{ok, inputs: string[]}`
 Up to 6 short argument strings as Python literals, such as `"[1, 2], 3"`, chosen to reach different branches and edge cases, with short outputs. The engine tests each one and rejects bad ones. Fallback: use the student's own input.
@@ -84,8 +99,8 @@ Up to 6 short argument strings as Python literals, such as `"[1, 2], 3"`, chosen
 - Feedback is one plain sentence, kind and specific. The follow-up targets the missing idea without giving it away.
 Fallback: `reasoning: null`, no follow-up, and the line "Reasoning wasn't marked this time. Your score uses your predictions."
 
-**POST /api/belief** `{source, program, func, input, actual, prediction, reason, failed?}` → `{ok, candidates: [{line, replacement, misconception}], inputs: string[]}`
-- `program` is the changed version the student was asked about (`mutantSource`). `failed` lists `{line, replacement}` candidates the engine has already rejected.
+**POST /api/belief** `{source, program, func, input, actual, prediction, reason, failed?}` → `{ok, candidates: [{line, replacement, misconception}], inputs: string[], final}`
+- `program` is the changed version the student was asked about (`mutantSource`). `failed` lists `{line, replacement}` Luna candidates the engine has already rejected; sending it goes straight to Terra. `final` is true once Terra has answered, and then the browser must not ask again.
 - Up to 6 different one-line candidates, most likely first, guided by the student's reason. `replacement` is the full new line without indentation. `misconception` is a plain sentence of at most 15 words.
 - Up to 10 short inputs as Python literals that could tell the believed and real programs apart.
 - Reject candidates that hard-code a returned value: they would reproduce any answer and prove nothing.

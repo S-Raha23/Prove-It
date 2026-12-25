@@ -24,7 +24,8 @@ const squash = (s: string) => s.replace(/\s+/g, " ").trim();
 
 export const POST = route(async (body) => {
   const q = body.question;
-  if (!isObject(q) || typeof q.line !== "number" || typeof body.correct !== "boolean") return null;
+  const correct = body.correct;
+  if (!isObject(q) || typeof q.line !== "number" || typeof correct !== "boolean") return null;
   const source = text(body.source, MAX_SOURCE, 1);
   const prediction = text(body.prediction, MAX_STUDENT_TEXT, 1);
   const reason = text(body.reason, MAX_STUDENT_TEXT, 1);
@@ -49,12 +50,12 @@ export const POST = route(async (body) => {
       ].join("\n"),
     ),
     wrap("student-prediction", prediction),
-    `The prediction was ${body.correct ? "right" : "wrong"}.`,
+    `The prediction was ${correct ? "right" : "wrong"}.`,
     wrap("student-reason", reason),
     ...(hasFollowUp ? [wrap("follow-up-question", followUpQuestion), wrap("student-follow-up-answer", followUpAnswer)] : []),
   ].join("\n\n");
 
-  return askModel({
+  const answer = await askModel<{ reasoning: 0 | 1 | 2; evidence: string; feedback: string; followUp: string | null }>({
     name: "judge",
     instructions: INSTRUCTIONS,
     input,
@@ -64,14 +65,20 @@ export const POST = route(async (body) => {
       feedback: { type: "string" },
       followUp: { type: ["string", "null"] },
     },
-    validate: ({ evidence, reasoning, feedback, followUp }) => {
-      if (reasoning !== 0 && reasoning !== 1 && reasoning !== 2) return null;
-      if (typeof feedback !== "string" || !feedback.trim() || feedback.length > 500) return null;
-      if (typeof evidence !== "string" || !squash(evidence)) return null;
+    validate: ({ evidence, reasoning, feedback, followUp }, last) => {
+      if (reasoning !== 0 && reasoning !== 1 && reasoning !== 2) return { problem: "wrong shape" };
+      if (typeof feedback !== "string" || !feedback.trim() || feedback.length > 500) return { problem: "wrong shape" };
+      if (typeof evidence !== "string") return { problem: "wrong shape" };
       const quote = squash(evidence);
-      if (![reason, followUpAnswer].some((said) => squash(said).includes(quote))) return null;
+      if (!quote || ![reason, followUpAnswer].some((said) => squash(said).includes(quote)))
+        return { problem: "quote not in the student's text" };
+      // Both can be fair, but they are unusual enough for a second opinion, which then stands.
+      if (!last && reasoning === (correct ? 0 : 2)) return { problem: "mark conflicts with the prediction" };
       const next = typeof followUp === "string" && followUp.trim() && followUp.length <= 400 ? followUp.trim() : null;
-      return { reasoning, evidence: quote, feedback: feedback.trim(), followUp: reasoning < 2 && !hasFollowUp ? next : null };
+      return {
+        value: { reasoning, evidence: quote, feedback: feedback.trim(), followUp: reasoning < 2 && !hasFollowUp ? next : null },
+      };
     },
   });
+  return answer?.value ?? null;
 });
