@@ -50,7 +50,8 @@ type Props = {
   onStart: (viva: Viva) => void;
 };
 
-export function StartScreen({ draft, onDraft, python, pythonError, onLoadPython, onStart }: Props) {
+/** The "Paste a function" tab. */
+export function PasteStart({ draft, onDraft, python, pythonError, onLoadPython, onStart }: Props) {
   const [functions, setFunctions] = useState<FunctionInfo[]>([]);
   const [problem, setProblem] = useState<Problem | null>(null);
   const [busy, setBusy] = useState(false);
@@ -131,12 +132,8 @@ export function StartScreen({ draft, onDraft, python, pythonError, onLoadPython,
   const field = "mt-1 block w-full border border-ink/60 bg-paper px-3 py-2 font-mono text-base";
 
   return (
-    <main className="mx-auto w-full max-w-3xl px-4 py-8 sm:py-12">
-      <p className="font-display text-lg font-bold text-pen">Prove It</p>
-      <h1 className="mt-2 text-balance font-display text-3xl font-bold leading-tight sm:text-5xl">
-        You submitted the code. Can you prove you understand it?
-      </h1>
-      <p className="mt-3 max-w-prose">
+    <>
+      <p className="max-w-prose">
         We make one tiny change to your Python, you predict what it does, and we run it to find out.
       </p>
 
@@ -231,6 +228,6 @@ export function StartScreen({ draft, onDraft, python, pythonError, onLoadPython,
           </p>
         </div>
       </form>
-    </main>
+    </>
   );
 }

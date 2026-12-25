@@ -7,9 +7,9 @@
 **Users:** a student checking themselves before a viva or interview (primary); a teacher watching over their shoulder (secondary).
 
 ## The flow
-One page, four states. No navigation bar, no marketing sections below the fold.
+One page. No navigation bar, no marketing sections below the fold. The start screen has two tabs: **GitHub repo** (default) and **Paste a function**. The function viva is steps 1 to 4 below. The repo viva starts with the map described in "Repo viva".
 
-### 1. Start
+### 1. Start: Paste a function
 - Headline, one sentence of explanation, and a code editor with line numbers. A plain textarea with a line gutter is enough.
 - The editor opens pre-filled with the first sample. Four sample chips replace its content.
 - If the code has several functions, a select chooses one. Hide the select otherwise.
@@ -53,6 +53,28 @@ This is the core of the product. AI proposes one-line edits of the changed progr
 - Buttons: **Try again**, **Use different code**, **Copy result** (plain text).
 - Small print: "This is practice feedback, not proof of who wrote the code. Don't use it alone to grade or accuse anyone."
 
+## Repo viva
+Stage built so far: read a public repo and draw its map. Questions come later.
+
+### Start: GitHub repo
+A URL field, one example repo button and a **Scan** button. Accept `github.com/owner/repo` and `/tree/branch` links. Public repos only.
+
+### Reading the repo (in the browser, never on our server)
+- Repo info and the recursive file tree come from `api.github.com`, contents from `raw.githubusercontent.com`. Both allow browser requests. This uses each visitor's own GitHub limit and needs no token.
+- Clear messages for: not found or private, rate limited (with the reset time), empty repo, no supported code. If GitHub marks the tree as truncated, say so and map the part it sent.
+- Skip dependencies, build output, lock files, generated or minified files, binaries, anything over 100 KB, and any file that may hold secrets (`.env*`, keys, credentials).
+- Rank files so big repos work: entry points, routes, core source folders and README first; tests, config and styles last. Read at most 80 files and 1 MB in total, 8 at a time, with visible progress. A repo that doesn't fit is read in two rounds: the best-ranked files first, then the files those import most. The README and any `tsconfig` or `jsconfig` files (needed to resolve aliases) count towards the 80.
+- Always show honest coverage, such as "Read 80 of 1,240 code files, chosen by importance".
+
+### Understanding it (plain code, not AI)
+- An outline of each file (exports, functions, classes, line numbers) and an import graph. Resolve relative imports, `tsconfig` path aliases and Python imports. JavaScript, TypeScript and Python are supported well. Other languages get outlines only, and the page says so.
+- AI only names and groups files. It never decides which files exist or which files import which.
+
+### The map
+- Components as a clean SVG diagram. An arrow means "imports from" and comes only from the real import graph, never from AI. Clicking a component lists its files. On a phone, components stack vertically.
+- Files the AI left out are listed as not placed, never hidden.
+- All repo text is untrusted: delimit it in prompts, never follow instructions in it, and render it as text.
+
 ## Engine contract
 Worker: `new Worker("/pyworker.js", { type: "module" })`. It sends `{type:"ready"}` or `{type:"fatal", error}`. Requests are `{...payload, id}` with a unique `id` placed last, because samples also have an `id`. Replies are `{id, result}`.
 
@@ -72,14 +94,14 @@ Wrap the worker in one typed client. Each request times out after 12 seconds: te
 ## AI routes
 All server-side POST, calling the OpenAI Responses API (`{LLM_BASE_URL}/responses`) with `LLM_MODEL`: `reasoning.effort` low so replies fit the timeout, `store: false`, and a strict JSON schema in `text.format`. Validate input with length caps: source 6,000 characters, any student text 600. Parse defensively and still validate the shape. On failure return `{ok:false}` with status 200. Add a simple per-IP in-memory limit of 40 requests per 10 minutes and note in the README that it is best-effort on serverless.
 
-**Which model.** Every call goes through one shared helper that takes a validate function per route. `LLM_MODEL` (Luna) answers first, with an 8-second timeout. `LLM_FALLBACK_MODEL` (Terra) gets one try, with a 12-second timeout, only when a check in our code finds Luna's reply not good enough. Never call Terra more than once per request. If Terra's reply also fails, use the route's no-AI fallback.
+**Which model.** Every call goes through one shared helper that takes a validate function per route. `LLM_MODEL` (Luna) answers first, with an 8-second timeout. `LLM_FALLBACK_MODEL` (Terra) gets one try, with a 12-second timeout (repo-map allows more), only when a check in our code finds Luna's reply not good enough. Never call Terra more than once per request. If Terra's reply also fails, use the route's no-AI fallback.
 
 | Route | Switch to Terra when |
 |---|---|
 | any | the reply is empty, cut off, invalid JSON or the wrong shape, or Luna times out or returns a server error (5xx) |
 | judge | the evidence quote isn't in the student's text, or the mark conflicts with the prediction (right with 0, wrong with 2). Terra's mark stands either way |
 | belief | the engine finds that no Luna candidate gives the student's answer. This is the second attempt; there is no third |
-| repo-map (when it exists) | fewer than 4 valid components, or over 30% of its file paths don't exist. Accept fewer components for very small repos |
+| repo-map | fewer than 4 valid components, or over 30% of its file paths don't exist. Accept fewer components for very small repos |
 | repo-questions (when it exists) | fewer than 4 of 5 questions pass the evidence check. Ask Terra only for the missing ones |
 
 - Don't switch for a bad key, no credits, a request OpenAI refuses (any 4xx) or our own rate limit. Use the no-AI fallback.
@@ -106,6 +128,12 @@ Fallback: `reasoning: null`, no follow-up, and the line "Reasoning wasn't marked
 - Reject candidates that hard-code a returned value: they would reproduce any answer and prove nothing.
 Fallback: the normal follow-up.
 
+**POST /api/repo-map** `{repo, description, readme, files: [{path, lines, outline: string[], imports: number[]}]}` → `{ok, summary, components: [{id, name, purpose, files[]}]}`
+- Gets outlines, the import graph (indexes into `files`) and a shortened README, never the whole repo. Capped at about 25,000 tokens; the browser shortens outlines to fit.
+- A one-sentence summary and 4 to 8 components (fewer for very small repos). Remove any path that isn't in the scanned list. A file belongs to one component.
+- 45 seconds in total, matching `maxDuration`: 18 for Luna and 25 for Terra.
+Fallback: group files by folder.
+
 **POST /api/report** `{source, results}` → `{ok, understands, gap, practise}`
 One sentence each, using only the supplied results, including each matched misconception and its status. Fallback: build the sentences from the heatmap and the matched misconceptions.
 
@@ -119,6 +147,7 @@ Idea: an oral exam marked by hand. The code is the answer sheet; the examiner's 
 - Works at 360 px wide: code above, question below. Every control works by keyboard with visible focus. Status is never colour alone. Announce the reveal with `aria-live`.
 
 ## Honest limits (README and submission)
+- The repo map covers only the files read, at most 80. Import arrows cover JavaScript, TypeScript and Python, and miss imports built at run time or between packages of a monorepo by package name.
 - Python functions with small, literal inputs and outputs only.
 - Someone can still ask another AI for the answers. It works best for self-practice or supervised vivas.
 - Marking runs partly in the browser, so results are not tamper-proof.

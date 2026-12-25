@@ -41,12 +41,12 @@ export function text(v: unknown, max: number, min = 0): string {
 }
 
 /** Wraps a route: rate limit, size cap, parsing, and a quiet {ok:false} for every failure. */
-export function route(handler: (body: Json) => Promise<Json | null>) {
+export function route(handler: (body: Json) => Promise<Json | null>, maxBody = MAX_BODY) {
   return async (request: Request): Promise<Response> => {
     try {
       if (!withinLimit(request)) return Response.json({ ok: false });
       const raw = await request.text();
-      if (raw.length > MAX_BODY) return Response.json({ ok: false });
+      if (raw.length > maxBody) return Response.json({ ok: false });
       const body: unknown = JSON.parse(raw);
       const result = isObject(body) ? await handler(body) : null;
       return Response.json(result ? { ok: true, ...result } : { ok: false });
@@ -80,6 +80,8 @@ export type Problem =
   | "wrong shape"
   | "quote not in the student's text"
   | "mark conflicts with the prediction"
+  | "too few valid components"
+  | "too many unknown file paths"
   | "no usable candidates"
   | "no candidate gave the student's answer";
 
@@ -92,6 +94,8 @@ type Ask<T> = {
   /** "none" is faster; "low" thinks a little first. */
   effort?: "none" | "low";
   input: string;
+  /** Overrides the usual [main, fallback] timeouts for a slow route. */
+  timeouts?: [number, number];
   properties: Json;
   /** Decides whether a reply is good enough. `last` is true for the fallback model, whose judgement stands. */
   validate: (reply: Json, last: boolean) => Checked<T>;
@@ -132,7 +136,7 @@ async function callModel<T>(model: string, ask: Ask<T>, last: boolean): Promise<
     const response = await fetch(`${process.env.LLM_BASE_URL?.replace(/\/+$/, "")}/responses`, {
       method: "POST",
       headers: { "content-type": "application/json", authorization: `Bearer ${process.env.LLM_API_KEY}` },
-      signal: AbortSignal.timeout(last ? FALLBACK_TIMEOUT_MS : MAIN_TIMEOUT_MS), // covers reading the body too
+      signal: AbortSignal.timeout((ask.timeouts ?? [MAIN_TIMEOUT_MS, FALLBACK_TIMEOUT_MS])[last ? 1 : 0]), // covers reading the body too
       cache: "no-store",
       body: JSON.stringify({
         model,

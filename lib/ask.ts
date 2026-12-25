@@ -1,22 +1,27 @@
 // Browser side of the AI routes. Every failure becomes null, so callers use their fallback.
 import type { BeliefCandidate, FunctionInfo, Question } from "./engine";
+import type { Component, MapRequest } from "./repo";
 import { outcome, predicted, type Attempt, type Report } from "./viva";
 
 const WAIT_MS = 22_000; // the server allows 8 seconds for the main model and 12 for the fallback
 
-async function post<T>(path: string, body: unknown): Promise<T | null> {
+async function post<T>(path: string, body: unknown, wait = WAIT_MS): Promise<T | null> {
   try {
     const response = await fetch(path, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify(body),
-      signal: AbortSignal.timeout(WAIT_MS),
+      signal: AbortSignal.timeout(wait),
     });
     const reply = (await response.json()) as T & { ok: boolean };
     return reply.ok ? reply : null;
   } catch {
     return null;
   }
+}
+
+export function drawMap(request: MapRequest) {
+  return post<{ summary: string; components: Component[] }>("/api/repo-map", request, 46_000);
 }
 
 export async function suggestInputs(source: string, fn: FunctionInfo): Promise<string[]> {
