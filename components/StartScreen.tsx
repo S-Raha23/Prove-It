@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import samples from "@/public/samples.json";
 import { EngineError, getEngine, type FunctionInfo } from "@/lib/engine";
+import { suggestInputs } from "@/lib/ask";
 import { errorText, type Viva } from "@/lib/viva";
 
 export type Draft = { source: string; func: string; input: string; sampleId: string };
@@ -31,6 +32,7 @@ function inputProblem(fn: FunctionInfo, input: string, reason: string): string {
     return `${call} returns None. Choose an input or a function that returns a value; printing doesn't count.`;
   if (reason.startsWith("returns something"))
     return `${call} returns something you couldn't type as an answer. Use a function that returns numbers, text, lists or similar.`;
+  if (!input && fn.args.length) return `Type an example input for ${fn.name}. It takes: ${fn.args.join(", ")}.`;
   if (reason === "TypeError")
     return `${call} raised TypeError. ${
       fn.args.length ? `It takes: ${fn.args.join(", ")}.` : "It takes no input, so leave the field empty."
@@ -74,6 +76,13 @@ export function StartScreen({ draft, onDraft, python, pythonError, onLoadPython,
     onDraft({ ...draft, ...change });
   };
 
+  // Once the sample's function is gone, its example input no longer fits.
+  function editSource(next: string) {
+    const sample = samples.find((s) => s.id === draft.sampleId);
+    const stale = sample && !next.includes(`def ${sample.func}(`);
+    edit({ source: next, ...(stale && { sampleId: "", input: draft.input === sample.inputs[0] ? "" : draft.input }) });
+  }
+
   async function prepare(): Promise<Viva | Problem> {
     const engine = getEngine();
     const read = await engine.analyze({ source });
@@ -89,12 +98,15 @@ export function StartScreen({ draft, onDraft, python, pythonError, onLoadPython,
     const fn = chosen(read.functions, draft.func);
     const input = draft.input.trim();
     const sample = samples.find((s) => s.id === draft.sampleId && s.func === fn.name);
-    const inputs = [input, ...(sample?.inputs ?? []).filter((text) => text !== input)];
+    const extra = sample ? sample.inputs : fn.args.length ? await suggestInputs(source, fn) : [];
+    // An empty field means "suggest some", unless there are none or the function takes no input.
+    const own = input || !extra.length ? [input] : [];
+    const inputs = [...own, ...extra.filter((text) => text !== input)];
 
     const made = await engine.questions({ source, func: fn.name, inputs });
-    const refused = made.rejected?.find((r) => r.input === input);
+    const refused = own.length ? made.rejected?.find((r) => r.input === input) : undefined;
     if (refused) return { text: inputProblem(fn, input, refused.reason) };
-    if (!made.ok) return { text: made.error };
+    if (!made.ok) return { text: own.length ? made.error : `${made.error} Type your own example input for ${fn.name}.` };
     return { source, func: fn.name, questions: made.questions, testableLines: made.testableLines };
   }
 
@@ -153,7 +165,7 @@ export function StartScreen({ draft, onDraft, python, pythonError, onLoadPython,
               <textarea
                 id="code"
                 value={source}
-                onChange={(e) => edit({ source: e.target.value })}
+                onChange={(e) => editSource(e.target.value)}
                 rows={Math.max(lineCount, 8)}
                 wrap="off"
                 maxLength={6000}
@@ -191,7 +203,7 @@ export function StartScreen({ draft, onDraft, python, pythonError, onLoadPython,
               aria-describedby="input-help"
               className={field}
             />
-            <p id="input-help" className="mt-1 text-sm">Python values, separated by commas.</p>
+            <p id="input-help" className="mt-1 text-sm">Python values, separated by commas. Leave it empty and AI will suggest some.</p>
           </div>
         </div>
 

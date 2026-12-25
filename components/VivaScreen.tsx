@@ -2,12 +2,41 @@
 
 import { useEffect, useRef, useState } from "react";
 import { getEngine, type AnswerKind } from "@/lib/engine";
-import { errorText, isUnsure, outcome, predicted, toResults, type Attempt, type Heatmap, type Viva } from "@/lib/viva";
+import { judge } from "@/lib/ask";
+import { errorText, isUnsure, outcome, predicted, raiseMark, toResults, type Attempt, type Heatmap, type Viva } from "@/lib/viva";
 import { CodeSheet } from "./CodeSheet";
 import { Verdict } from "./Verdict";
 
 const FULL_VIVA = 5;
 const MIN_REASON = 10;
+
+function FollowUp({ question, onAnswer, onSkip }: { question: string; onAnswer: (answer: string) => void; onSkip: () => void }) {
+  const [answer, setAnswer] = useState("");
+  return (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (answer.trim()) onAnswer(answer.trim());
+      }}
+      className="space-y-3"
+    >
+      <label htmlFor="follow-up" className="block break-words font-semibold">One follow-up: {question}</label>
+      <textarea
+        id="follow-up"
+        required
+        value={answer}
+        onChange={(e) => setAnswer(e.target.value)}
+        rows={2}
+        maxLength={600}
+        className="block w-full border border-ink/60 px-3 py-2 text-base"
+      />
+      <div className="flex flex-wrap gap-3">
+        <button type="submit" className="button-plain">Answer</button>
+        <button type="button" onClick={onSkip} className="min-h-11 px-2 underline">Skip</button>
+      </div>
+    </form>
+  );
+}
 
 type Props = { viva: Viva; onFinish: (attempts: Attempt[], heat: Heatmap) => void };
 
@@ -25,12 +54,60 @@ export function VivaScreen({ viva, onFinish }: Props) {
   const heading = useRef<HTMLHeadingElement>(null);
   const valueField = useRef<HTMLInputElement>(null);
   const reasonField = useRef<HTMLTextAreaElement>(null);
+  // Marks can arrive after the student has moved on, so async code reads the latest attempts here.
+  const latest = useRef<Attempt[]>([]);
+  const marking = useRef(new Set<Promise<void>>());
 
   const question = viva.questions[index];
   const attempt = attempts[index]; // set once this question has been revealed
   const revealed = Boolean(attempt);
 
   useEffect(() => heading.current?.focus(), [index, revealed]);
+
+  function save(all: Attempt[]) {
+    latest.current = all;
+    setAttempts(all);
+  }
+
+  async function update(at: number, change: Partial<Attempt>) {
+    save(latest.current.map((a, i) => (i === at ? { ...a, ...change } : a)));
+    if (change.reasoning === undefined) return;
+    try {
+      const marked = await getEngine().heatmap({ results: toResults(latest.current), testableLines: [] });
+      if (marked.ok) setHeat(marked.lines);
+    } catch {
+      // The colours catch up at the next question; the result is always recalculated.
+    }
+  }
+
+  /** Runs AI marking beside the viva; the result page waits for whatever is unfinished. */
+  function inBackground(work: () => Promise<void>) {
+    const job = work().finally(() => marking.current.delete(job));
+    marking.current.add(job);
+  }
+
+  async function markReasoning(at: number, answered: Attempt) {
+    const reply = await judge(viva.source, answered);
+    await update(at, {
+      marking: false,
+      reasoning: reply?.reasoning ?? null,
+      feedback: reply?.feedback,
+      followUp: reply?.followUp ? { question: reply.followUp, status: "open" } : undefined,
+    });
+  }
+
+  async function answerFollowUp(at: number, answer: string) {
+    const answered = latest.current[at];
+    const asked = answered.followUp;
+    if (asked?.status !== "open") return;
+    void update(at, { followUp: { ...asked, answer, status: "marking" } });
+    const reply = await judge(viva.source, answered, { question: asked.question, answer });
+    if (!reply) return update(at, { followUp: { ...asked, answer, status: "unmarked" } });
+    await update(at, {
+      reasoning: raiseMark(answered.reasoning, reply.reasoning),
+      followUp: { ...asked, answer, status: "done", feedback: reply.feedback },
+    });
+  }
 
   async function mark(skipped: boolean) {
     if (busy) return;
@@ -50,12 +127,13 @@ export function VivaScreen({ viva, onFinish }: Props) {
         if (!checked.ok) throw new Error(checked.error);
         correct = checked.correct;
       }
-      const next: Attempt = { question, given, reason: reason.trim(), correct, reasoning: given ? null : 0 };
-      const all = [...attempts, next];
+      const next: Attempt = { question, given, reason: reason.trim(), correct, reasoning: given ? null : 0, marking: given !== null };
+      const all = [...latest.current, next];
       const marked = await engine.heatmap({ results: toResults(all), testableLines: [] });
       if (!marked.ok) throw new Error(marked.error);
       setHeat(marked.lines);
-      setAttempts(all);
+      save(all);
+      if (given) inBackground(() => markReasoning(all.length - 1, next));
     } catch (e) {
       setProblem(`${errorText(e)} Your answer is still here, so you can press the button again.`);
     }
@@ -88,9 +166,11 @@ export function VivaScreen({ viva, onFinish }: Props) {
     if (busy) return;
     setBusy(true);
     try {
-      const final = await getEngine().heatmap({ results: toResults(attempts), testableLines: viva.testableLines });
+      await Promise.allSettled([...marking.current]);
+      const done = latest.current;
+      const final = await getEngine().heatmap({ results: toResults(done), testableLines: viva.testableLines });
       if (!final.ok) throw new Error(final.error);
-      return onFinish(attempts, final);
+      return onFinish(done, final);
     } catch (e) {
       setProblem(`${errorText(e)} Your answers are safe, so you can press the button again.`);
     }
@@ -209,9 +289,17 @@ export function VivaScreen({ viva, onFinish }: Props) {
                 {verdictTitle}
               </h2>
               <Verdict key={question.id} attempt={attempt} />
+              {attempt.followUp?.status === "open" && !busy && (
+                <FollowUp
+                  key={`follow-up-${question.id}`}
+                  question={attempt.followUp.question}
+                  onAnswer={(answer) => inBackground(() => answerFollowUp(index, answer))}
+                  onSkip={() => update(index, { followUp: { question: attempt.followUp!.question, status: "skipped" } })}
+                />
+              )}
               {problem && <p role="alert" className="border-l-4 border-pen pl-3 font-medium">{problem}</p>}
               <button type="button" onClick={advance} disabled={busy} className="button-main">
-                {index + 1 < total ? "Next question" : "See my result"}
+                {index + 1 < total ? "Next question" : busy ? "Preparing your result…" : "See my result"}
               </button>
             </section>
           )}

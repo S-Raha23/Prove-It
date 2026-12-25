@@ -57,6 +57,32 @@ function TraceTable({ question }: { question: Question }) {
   );
 }
 
+const MARK = ["Not there yet", "Partly there", "Clear"];
+
+function Reasoning({ attempt }: { attempt: Attempt }) {
+  const { reasoning, feedback, followUp } = attempt;
+  if (attempt.marking) return <p>Marking your reasoning…</p>;
+  if (reasoning === null) return <p className="text-sm">{UNMARKED}</p>;
+  if (!feedback) return null; // skipped with "I'm not sure"
+  return (
+    <div className="space-y-2 border-l-4 border-ink pl-3">
+      <p className="font-semibold">Your reasoning: {MARK[reasoning]}</p>
+      <p className="break-words">{feedback}</p>
+      {followUp?.answer && (
+        <>
+          <p className="break-words"><span className="font-semibold">Follow-up:</span> {followUp.question}</p>
+          <p className="break-words"><span className="font-semibold">You answered:</span> {followUp.answer}</p>
+          <p className="break-words">
+            {followUp.status === "marking" && "Marking your answer…"}
+            {followUp.status === "done" && followUp.feedback}
+            {followUp.status === "unmarked" && "Your follow-up wasn't marked this time, so your mark stays the same."}
+          </p>
+        </>
+      )}
+    </div>
+  );
+}
+
 /** Prediction against reality for one question. Used in the reveal and when reopening a line. */
 export function Verdict({ attempt }: { attempt: Attempt }) {
   const { question } = attempt;
@@ -75,7 +101,9 @@ export function Verdict({ attempt }: { attempt: Attempt }) {
       {question.trap && <p className="font-semibold">This change was a trap: the output stays the same.</p>}
       <p className="break-words">{question.why.text}</p>
       <TraceTable question={question} />
-      {attempt.reasoning === null && <p className="text-sm">{UNMARKED}</p>}
+      <div aria-live="polite">
+        <Reasoning attempt={attempt} />
+      </div>
     </div>
   );
 }

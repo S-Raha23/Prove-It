@@ -56,7 +56,7 @@ Question: `{id, line, kind, label, before, after, input, call, originalOutput, m
 Wrap the worker in one typed client. Each request times out after 12 seconds: terminate the worker, start another and show "That code took too long. Try a smaller input." Starting Python gets 45 seconds.
 
 ## AI routes
-All server-side POST. Validate input with length caps: source 6,000 characters, any student text 600. Use a 12-second timeout and one retry with `LLM_FALLBACK_MODEL`. Ask for JSON, parse defensively and validate the shape. On failure return `{ok:false}` with status 200. Add a simple per-IP in-memory limit of 40 requests per 10 minutes and note in the README that it is best-effort on serverless.
+All server-side POST, calling the OpenAI Responses API (`{LLM_BASE_URL}/responses`) with `LLM_MODEL`: `reasoning.effort` low so replies fit the timeout, `store: false`, and a strict JSON schema in `text.format`. Validate input with length caps: source 6,000 characters, any student text 600. Use a 12-second timeout per call and one retry with `LLM_FALLBACK_MODEL`. Parse defensively, treat refused or incomplete replies as failures, and still validate the shape. On failure return `{ok:false}` with status 200. Add a simple per-IP in-memory limit of 40 requests per 10 minutes and note in the README that it is best-effort on serverless.
 
 **POST /api/inputs** `{source, func, args}` → `{ok, inputs: string[]}`
 Up to 6 short argument strings as Python literals, such as `"[1, 2], 3"`, chosen to reach different branches and edge cases, with short outputs. The engine tests each one and rejects bad ones. Fallback: use the student's own input.

@@ -14,7 +14,20 @@ export type Attempt = {
   reason: string;
   correct: boolean;
   reasoning: Reasoning;
+  marking?: boolean; // the AI is still reading the reason
+  feedback?: string;
+  followUp?: {
+    question: string;
+    status: "open" | "marking" | "done" | "unmarked" | "skipped";
+    answer?: string;
+    feedback?: string;
+  };
 };
+
+/** One follow-up can raise the mark by at most 1, and never lowers it. */
+export function raiseMark(before: Reasoning, judged: 0 | 1 | 2): Reasoning {
+  return before === null ? null : (Math.max(before, Math.min(judged, before + 1)) as 0 | 1 | 2);
+}
 
 export type Heatmap = Extract<Result<"heatmap">, { ok: true }>;
 

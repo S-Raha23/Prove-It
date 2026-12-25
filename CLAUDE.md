@@ -15,7 +15,7 @@ Read SPEC.md before you write code. It decides scope, screens, API shapes and de
 - Render student code and AI text as text. Never use `dangerouslySetInnerHTML` on either.
 
 ## Stack
-Next.js App Router, TypeScript strict, Tailwind, Pyodide 314.0.8 in a Web Worker, plain `fetch` to an OpenAI-compatible endpoint, Vercel. Avoid other dependencies unless they save real time.
+Next.js App Router, TypeScript strict, Tailwind, Pyodide 314.0.8 in a Web Worker, plain `fetch` to the OpenAI Responses API (models set in `.env.local`), Vercel. Avoid other dependencies unless they save real time.
 
 ## Verify before saying a stage is done
 1. `npm run build` passes.

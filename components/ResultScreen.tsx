@@ -1,18 +1,25 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { DISCLAIMER, UNMARKED, fallbackReport, resultText, type Attempt, type Heatmap, type Viva } from "@/lib/viva";
+import { DISCLAIMER, UNMARKED, fallbackReport, resultText, type Attempt, type Heatmap, type Report, type Viva } from "@/lib/viva";
 import { CodeSheet, PenChange } from "./CodeSheet";
 import { Verdict } from "./Verdict";
 
-type Props = { viva: Viva; attempts: Attempt[]; heat: Heatmap; onRetry: () => void; onNewCode: () => void };
+type Props = {
+  viva: Viva;
+  attempts: Attempt[];
+  heat: Heatmap;
+  /** undefined while AI is writing it, null if it could not. */
+  report?: Report | null;
+  onRetry: () => void; onNewCode: () => void;
+};
 
-export function ResultScreen({ viva, attempts, heat, onRetry, onNewCode }: Props) {
+export function ResultScreen({ viva, attempts, heat, report: written, onRetry, onNewCode }: Props) {
   const [open, setOpen] = useState<number | null>(null);
   const [copied, setCopied] = useState<"" | "yes" | "failed">("");
   const title = useRef<HTMLHeadingElement>(null);
   const detail = useRef<HTMLHeadingElement>(null);
-  const report = fallbackReport(attempts, heat);
+  const report = written ?? fallbackReport(attempts, heat);
   const text = resultText(viva.func, attempts, heat, report);
 
   useEffect(() => {
@@ -73,9 +80,17 @@ export function ResultScreen({ viva, attempts, heat, onRetry, onNewCode }: Props
 
           <section aria-label="Summary" className="space-y-3">
             <h2 className="font-display text-xl font-bold">What this shows</h2>
-            <p className="break-words">{report.understands}</p>
-            <p className="break-words">{report.gap}</p>
-            <p className="break-words">{report.practise}</p>
+            <div aria-live="polite" className="space-y-3">
+              {written === undefined ? (
+                <p>Writing your summary…</p>
+              ) : (
+                <>
+                  <p className="break-words">{report.understands}</p>
+                  <p className="break-words">{report.gap}</p>
+                  <p className="break-words">{report.practise}</p>
+                </>
+              )}
+            </div>
             {attempts.some((a) => a.reasoning === null) && <p className="text-sm">{UNMARKED}</p>}
           </section>
 
